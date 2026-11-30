@@ -225,6 +225,10 @@
 .catalogue--cards-bordered .catalogue__grid > .product-card { overflow: hidden; padding: 10px; border: 1px solid #e5e5e5; border-radius: 12px; }
 .catalogue--cards-minimal .catalogue__grid > .product-card { box-shadow: none; }
 
+/* Keep the collection heading close to the category filters on stream pages. */
+.catalogue--stream-best-seller .catalogue__header,
+.catalogue--stream-new-arrival .catalogue__header { margin-bottom: 18px; }
+
 @media (min-width: 769px) and (max-width: 1024px) {
   .catalogue__layout { grid-template-columns: 180px minmax(0, 1fr); gap: 20px; }
   .catalogue--filters-right .catalogue__layout { grid-template-columns: minmax(0, 1fr) 180px; }
@@ -232,6 +236,8 @@
 
 @media (max-width: 768px) {
   .catalogue { padding: 24px 16px; }
+  .catalogue--stream-best-seller .catalogue__header,
+  .catalogue--stream-new-arrival .catalogue__header { margin-bottom: 14px; }
   .catalogue__layout,
   .catalogue--filters-right .catalogue__layout,
   .catalogue--filters-top .catalogue__layout,
