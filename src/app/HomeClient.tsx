@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, type CSSProperties } from "react";
 import Link from "next/link";
 import ProductCard from "@/components/ProductCard";
 import ProductsSection from "@/components/ProductsSection";
@@ -158,6 +158,8 @@ function buildHeroSlides(customization: any | null) {
             slide.subtitle || slide.subheadline || slide.description || "",
           cta: slide.ctaText || slide.buttonText || "",
           link: slide.ctaLink || slide.link || "",
+          imageFit: slide.imageFit || hero.imageFit || "cover",
+          imagePosition: slide.imagePosition || hero.imagePosition || "center",
         }));
       }
     }
@@ -184,6 +186,8 @@ function buildHeroSlides(customization: any | null) {
           subtitle,
           cta,
           link,
+          imageFit: hero.imageFit || "cover",
+          imagePosition: hero.imagePosition || "center",
         },
       ];
     }
@@ -377,6 +381,24 @@ export default function HomeClient({
   }, []);
 
   const heroSlides = buildHeroSlides(customizationState);
+  const heroBlock = Array.isArray(customizationState?.homepageSections) ? customizationState.homepageSections.find((section: any) => section?.type === "heroSection") : null;
+  const heroConfig = customizationState?.heroSection || heroBlock?.instanceData?.heroSection || {};
+  const desktopHeight = ({ compact: ["50vh", "300px", "600px"], standard: ["70vh", "400px", "700px"], tall: ["80vh", "500px", "850px"], full: ["90vh", "600px", "1000px"] } as Record<string, string[]>)[heroConfig.desktopHeight || "standard"] || ["70vh", "400px", "700px"];
+  const mobileHeight = ({ compact: "220px", standard: "250px", tall: "320px", full: "420px" } as Record<string, string>)[heroConfig.mobileHeight || "standard"] || "250px";
+  const heroRadius = ({ square: "0px", soft: "12px", rounded: "28px", pill: "999px" } as Record<string, string>)[heroConfig.imageShape || "square"] || "0px";
+  const heroStyle = {
+    "--hero-height": desktopHeight[0],
+    "--hero-min-height": desktopHeight[1],
+    "--hero-max-height": desktopHeight[2],
+    "--hero-mobile-height": mobileHeight,
+    "--hero-radius": heroRadius,
+    "--hero-overlay-color": heroConfig.overlayColor || "#000000",
+    "--hero-overlay-opacity": Math.min(80, Math.max(0, Number(heroConfig.overlayOpacity ?? 0))) / 100,
+  } as CSSProperties;
+
+  useEffect(() => {
+    setCurrentSlide((current) => Math.max(0, Math.min(current, Math.max(0, heroSlides.length - 1))));
+  }, [heroSlides.length]);
   const brandCategories = buildCategories(
     categories,
     customizationState,
@@ -394,15 +416,12 @@ export default function HomeClient({
   };
 
   useEffect(() => {
-    let intervalId: NodeJS.Timeout;
-    const timerId = setTimeout(() => {
-      intervalId = setInterval(nextSlide, 5000);
-    }, 100);
-    return () => {
-      clearTimeout(timerId);
-      if (intervalId) clearInterval(intervalId);
-    };
-  }, [heroSlides.length]);
+    if (heroConfig.autoplay === false || heroSlides.length < 2) return;
+    const intervalId = window.setInterval(() => {
+      setCurrentSlide((prev) => (prev + 1) % heroSlides.length);
+    }, Math.max(3, Math.min(10, Number(heroConfig.autoplayInterval || 5))) * 1000);
+    return () => window.clearInterval(intervalId);
+  }, [heroSlides.length, heroConfig.autoplay, heroConfig.autoplayInterval]);
 
   const scrollGrid = (direction: "left" | "right") => {
     const grid = document.getElementById("category-grid");
@@ -423,19 +442,21 @@ export default function HomeClient({
     )
       return null;
     return (
-      <section className="hero-carousel">
+      <section className="hero-carousel" data-orbit-section-id="heroSection" style={heroStyle}>
         <div
           className="hero-carousel__track"
           style={{ transform: `translateX(-${currentSlide * 100}%)` }}
         >
           {heroSlides.map((slide: any, index: number) => (
             <div key={slide.id} className="hero-carousel__slide">
+              <span className="hero-carousel__overlay" aria-hidden="true" />
               {slide.link ? (
                 <Link href={slide.link} className="hero-carousel__image-link">
                   <img
                     src={slide.image}
                     alt={slide.title || "Hero Banner"}
                     className="hero-carousel__image"
+                    style={{ objectFit: slide.imageFit || "cover", objectPosition: slide.imagePosition || "center" }}
                     loading={index === 0 ? "eager" : "lazy"}
                     {...(index === 0 ? { fetchPriority: "high" } : {})}
                     decoding="async"
@@ -446,6 +467,7 @@ export default function HomeClient({
                   src={slide.image}
                   alt={slide.title || "Hero Banner"}
                   className="hero-carousel__image"
+                  style={{ objectFit: slide.imageFit || "cover", objectPosition: slide.imagePosition || "center" }}
                   loading={index === 0 ? "eager" : "lazy"}
                   {...(index === 0 ? { fetchPriority: "high" } : {})}
                   decoding="async"
@@ -463,29 +485,32 @@ export default function HomeClient({
             </div>
           ))}
         </div>
-        {heroSlides.length > 1 && (
+        {heroSlides.length > 1 && (heroConfig.showArrows !== false || heroConfig.showDots !== false) && (
           <>
-            <button
+            {heroConfig.showArrows !== false && <><button
               className="hero-carousel__nav hero-carousel__nav--prev"
+              aria-label="Previous banner slide"
               onClick={prevSlide}
             >
               <ChevronLeft size={24} />
             </button>
             <button
               className="hero-carousel__nav hero-carousel__nav--next"
+              aria-label="Next banner slide"
               onClick={nextSlide}
             >
               <ChevronRight size={24} />
-            </button>
-            <div className="hero-carousel__dots">
+            </button></>}
+            {heroConfig.showDots !== false && <div className="hero-carousel__dots">
               {heroSlides.map((_: any, index: number) => (
                 <button
                   key={index}
                   className={`hero-carousel__dot ${index === currentSlide ? "active" : ""}`}
+                  aria-label={`Show banner slide ${index + 1}`}
                   onClick={() => setCurrentSlide(index)}
                 />
               ))}
-            </div>
+            </div>}
           </>
         )}
       </section>

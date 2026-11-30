@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useState, useCallback, useEffect } from 'react';
+import { Suspense, useState, useCallback, useEffect, type CSSProperties } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import ProductCard from '@/components/ProductCard';
 import { ProductGridSkeleton } from './Skeleton';
@@ -29,9 +29,10 @@ interface CatalogueClientProps {
   subdomain: string;
   storeId: string;
   ratingMode: boolean;
+  customization?: any;
 }
 
-function CatalogueClientInner({ products, categories, total, hasMore, subdomain, storeId, ratingMode }: CatalogueClientProps) {
+function CatalogueClientInner({ products, categories, total, hasMore, subdomain, storeId, ratingMode, customization: initialCustomization = {} }: CatalogueClientProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const initialCategory = searchParams.get('category') || 'all';
@@ -45,6 +46,7 @@ function CatalogueClientInner({ products, categories, total, hasMore, subdomain,
   const [nextOffset, setNextOffset] = useState(products.length);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState('');
+  const [liveCustomization, setLiveCustomization] = useState(initialCustomization);
 
   // Synchronize category state when search parameters change via external navigation (e.g. navbar clicks)
   useEffect(() => {
@@ -94,7 +96,36 @@ function CatalogueClientInner({ products, categories, total, hasMore, subdomain,
     : [{ id: 'all', label: 'All' }, { id: 'jewellery-sets', label: 'Jewellery Sets' }, { id: 'necklace', label: 'Necklace' }, { id: 'earrings', label: 'Earrings' }];
 
   const selectedStream = searchParams.get('stream') || '';
+  const collectionSettingsKey = selectedStream === 'best-seller' ? 'bestSeller' : selectedStream === 'new-arrival' ? 'newArrival' : '';
+  const pageSettings = collectionSettingsKey ? liveCustomization?.homePageConfig?.collectionPageSettings?.[collectionSettingsKey] || {} : {};
   const searchQueryParam = searchParams.get('q') || searchParams.get('search') || searchParams.get('query') || '';
+
+  useEffect(() => {
+    setLiveCustomization(initialCustomization);
+  }, [initialCustomization]);
+
+  useEffect(() => {
+    const handleMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'ORBIT_CUSTOMIZATION_UPDATE') setLiveCustomization(event.data.data || {});
+      if (event.data?.type === 'ORBIT_SCROLL_TO_SECTION') {
+        const sectionId = String(event.data.sectionId || event.data.sectionType || '');
+        document.querySelector(`[data-orbit-section-id="${CSS.escape(sectionId)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    };
+    const handleSectionClick = (event: MouseEvent) => {
+      const target = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-orbit-section-id]') : null;
+      const sectionId = target?.dataset.orbitSectionId;
+      if (sectionId && ['collection-header', 'collection-intro', 'collection-filters', 'collection-toolbar', 'collection-grid'].includes(sectionId)) {
+        window.parent.postMessage({ type: 'ORBIT_SECTION_CLICK', sectionId }, '*');
+      }
+    };
+    window.addEventListener('message', handleMessage);
+    document.addEventListener('click', handleSectionClick);
+    return () => {
+      window.removeEventListener('message', handleMessage);
+      document.removeEventListener('click', handleSectionClick);
+    };
+  }, []);
 
   const handleClearSearch = useCallback(() => {
     const params = new URLSearchParams(searchParams.toString());
@@ -206,11 +237,19 @@ function CatalogueClientInner({ products, categories, total, hasMore, subdomain,
     categoryLabel = `${streamName} Products`;
   }
 
+  const introSection = pageSettings.showIntro && (pageSettings.introTitle || pageSettings.introText) ? (
+    <section className={`catalogue__intro catalogue__intro--${pageSettings.introStyle || 'plain'}`} data-orbit-section-id="collection-intro">
+      {pageSettings.introTitle && <h2>{pageSettings.introTitle}</h2>}
+      {pageSettings.introText && <p>{pageSettings.introText}</p>}
+    </section>
+  ) : null;
+
   return (
-    <div className="catalogue">
-      <div className="catalogue__header">
+    <div className={`catalogue catalogue--filters-${pageSettings.filterPosition || 'left'} catalogue--mobile-${pageSettings.mobileFilterLayout || 'chips'} catalogue--cards-${pageSettings.cardStyle || 'standard'}${pageSettings.showCategories === false ? ' catalogue--no-categories' : ''}`} style={{ '--catalogue-columns': pageSettings.desktopColumns || 3, '--catalogue-mobile-columns': pageSettings.mobileColumns || 2, '--catalogue-grid-gap': `${pageSettings.gridGap ?? 20}px`, '--catalogue-mobile-grid-gap': `${pageSettings.mobileGridGap ?? 12}px`, '--catalogue-filter-accent': pageSettings.filterAccent || undefined, '--catalogue-heading-color': pageSettings.headingColor || undefined, '--catalogue-heading-bg': pageSettings.headingBackground || undefined } as CSSProperties}>
+      <div className={`catalogue__header catalogue__header--${pageSettings.headingAlign || 'center'}`} data-orbit-section-id="collection-header">
         <div>
-          <h1>{categoryLabel.toUpperCase()}</h1>
+          <h1>{(pageSettings.title || categoryLabel).toUpperCase()}</h1>
+          {pageSettings.subtitle && <p className="catalogue__subtitle">{pageSettings.subtitle}</p>}
           {searchQueryParam && (
             <button 
               onClick={handleClearSearch}
@@ -228,11 +267,13 @@ function CatalogueClientInner({ products, categories, total, hasMore, subdomain,
             </button>
           )}
         </div>
-        <span className="catalogue__count">{resultCount} items</span>
+        {pageSettings.showProductCount !== false && <span className="catalogue__count">{resultCount} items</span>}
       </div>
 
+      {introSection && pageSettings.introPosition !== 'above-products' && introSection}
+
       <div className="catalogue__layout">
-        <aside className="catalogue__sidebar">
+        {pageSettings.showCategories !== false && <aside className="catalogue__sidebar" data-orbit-section-id="collection-filters">
           <div className="catalogue__filter-group">
             <h3>Categories</h3>
             <div className="catalogue__filter-options">
@@ -248,18 +289,22 @@ function CatalogueClientInner({ products, categories, total, hasMore, subdomain,
                 </label>
               ))}
             </div>
+            <select className="catalogue__mobile-category-select" value={selectedCategory} onChange={(event) => handleCategoryChange(event.target.value)} aria-label="Filter by category">
+              {categoryList.map((category) => <option key={category.id} value={category.id}>{category.label}</option>)}
+            </select>
           </div>
-        </aside>
+        </aside>}
 
         <div className="catalogue__main">
-          <div className="catalogue__toolbar">
-            <span>{resultCount} products</span>
-            <select value={sortBy} onChange={(e) => handleSortChange(e.target.value)}>
+          {introSection && pageSettings.introPosition === 'above-products' && introSection}
+          <div className="catalogue__toolbar" data-orbit-section-id="collection-toolbar">
+            {pageSettings.showProductCount !== false && <span>{resultCount} products</span>}
+            {pageSettings.showSort !== false && <select value={sortBy} onChange={(e) => handleSortChange(e.target.value)} aria-label="Sort products">
               <option value="featured">Featured</option>
               <option value="price-low">Price: Low to High</option>
               <option value="price-high">Price: High to Low</option>
               <option value="rating">Top Rated</option>
-            </select>
+            </select>}
           </div>
 
           {isLoading ? (
@@ -285,7 +330,7 @@ function CatalogueClientInner({ products, categories, total, hasMore, subdomain,
               )}
             </div>
           ) : (
-            <div className="catalogue__grid">
+            <div className="catalogue__grid" data-orbit-section-id="collection-grid">
               {(ratingMode ? sortedProducts.slice(0, visibleCount) : sortedProducts).map((product) => (
                 <ProductCard key={product.id} product={product} />
               ))}

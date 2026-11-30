@@ -79,7 +79,7 @@ async function RelatedProductsSection({
   if (relatedProducts.length === 0) return null;
 
   return (
-    <section className={`featured-collection scroll-fade-up product-related--${settings.relatedLayout || "grid"}`} data-orbit-section-id="related-products">
+    <section className={`featured-collection scroll-fade-up product-page__related product-related--${settings.relatedLayout || "grid"}`} data-orbit-section-id="related-products">
       <h2 className="section-title inline-block mb-2">{settings.relatedHeading || "YOU MAY ALSO LIKE"}</h2>
       <div className="product-related__grid" style={{"--related-columns":settings.relatedColumns || 4,"--related-image-fit":settings.relatedImageFit || "cover"} as React.CSSProperties}>
         {relatedProducts.map((p: any) => (

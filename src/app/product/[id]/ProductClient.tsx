@@ -643,7 +643,7 @@ export default function ProductClient({
   return (
     <>
       {pageSettings.showRelatedProducts === false && <style>{'[data-orbit-section-id="related-products"] { display: none !important; }'}</style>}
-      <section className="product-page" data-orbit-section-type="productInformation" style={{
+      <section className={`product-page${relatedProducts?.length ? " product-page--has-related" : ""}`} data-orbit-section-type="productInformation" style={{
         "--product-title-color": pageSettings.titleColor || undefined,
         "--product-title-size": pageSettings.titleSize ? `${pageSettings.titleSize}px` : undefined,
         "--product-price-color": pageSettings.priceColor || undefined,
@@ -700,7 +700,7 @@ export default function ProductClient({
               </div>
             )}
             <div className="product-page__main-image" style={{borderRadius: pageSettings.galleryRadius !== undefined ? `${pageSettings.galleryRadius}px` : undefined}}>
-              {discount > 0 && pageSettings.showGalleryDiscount !== false && <span className="product-page__discount">{discount}% OFF</span>}
+              {discount > 0 && pageSettings.showGalleryDiscount !== false && <span className={`product-page__discount product-page__discount--${pageSettings.galleryDiscountStyle || "pill"}`} style={{ backgroundColor: pageSettings.galleryDiscountStyle === "outline" ? "transparent" : pageSettings.galleryDiscountBackgroundColor || undefined, color: pageSettings.galleryDiscountTextColor || undefined }}>{(pageSettings.galleryDiscountLabel || "{discount}% OFF").replaceAll("{discount}", String(discount))}</span>}
               <div
                 className={`product-page__image-skeleton ${!imageLoading ? "hidden" : ""}`}
               />
@@ -785,8 +785,8 @@ export default function ProductClient({
                     <span className="product-page__original-price" style={{color:pageSettings.originalPriceColor}}>
                       ₹{originalPrice.toLocaleString("en-IN")}
                     </span>
-                    <span className="product-page__discount" style={{backgroundColor:pageSettings.discountColor}}>
-                      {discount}% OFF
+                    <span className={`product-page__discount product-page__discount--${pageSettings.priceDiscountStyle || "square"}`} style={{backgroundColor:pageSettings.priceDiscountStyle === "outline" ? "transparent" : pageSettings.discountColor || undefined, color:pageSettings.priceDiscountTextColor || undefined}}>
+                      {(pageSettings.priceDiscountLabel || "{discount}% OFF").replaceAll("{discount}", String(discount))}
                     </span>
                   </>
                 )}
@@ -1152,7 +1152,7 @@ export default function ProductClient({
             <div
               data-orbit-section-id="product-reels"
               className="w-full scroll-fade-up"
-              style={{ marginTop: "48px", marginBottom: "32px" }}
+              style={{ marginTop: "48px", marginBottom: "8px" }}
             >
               <h2 className="product-reels__heading" style={{color:pageSettings.reelsHeadingColor}}>{pageSettings.reelsHeading || "See what is happening"}</h2>
               <ReelsSection
