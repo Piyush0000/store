@@ -15,6 +15,7 @@ export default async function CataloguePage({ searchParams }: { searchParams: Se
   let hasMore = false;
   let subdomain = '';
   let storeId = '';
+  let customization: any = {};
   const params = await searchParams;
   const value = (key: string) => typeof params[key] === 'string' ? params[key] as string : '';
   const sort = value('sort');
@@ -34,6 +35,7 @@ export default async function CataloguePage({ searchParams }: { searchParams: Se
       ? fetchCataloguePage(subdomain, storeId, filters)
       : null;
     const data = await dataPromise;
+    customization = data.customization || {};
     categories = data.categories || [];
     if (ratingMode) {
       const full = await fetchStorefront(subdomain, storeId);
@@ -82,6 +84,7 @@ export default async function CataloguePage({ searchParams }: { searchParams: Se
         subdomain={subdomain}
         storeId={storeId}
         ratingMode={ratingMode}
+        customization={customization}
       />
     </Suspense>
   );
