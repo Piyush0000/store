@@ -6,12 +6,12 @@ import dynamic from "next/dynamic";
 import {
   ShoppingBag,
   CheckCircle2,
-  Check,
   Truck,
   ShieldCheck,
   PhoneCall,
   Lock,
   ChevronDown,
+  ChevronRight,
   Loader2,
   MapPin,
   RefreshCw,
@@ -82,10 +82,9 @@ const gatewayLabels: Record<OnlineGateway, string> = {
   CASHFREE: "Cashfree",
 };
 
-const isStepActive = (step: Step, s: Step) => {
-  const order: Step[] = ["identify", "verify", "details", "payment", "success"];
-  return order.indexOf(step) >= order.indexOf(s);
-};
+// One-line street, whether it was saved as a single field or as house and area
+const formatAddressStreet = (address: { flatHouse?: string; areaStreet?: string }) =>
+  [address.flatHouse, address.areaStreet].filter(Boolean).join(", ");
 
 export default function CheckoutPage() {
   const { track } = useAnalytics();
@@ -137,7 +136,10 @@ export default function CheckoutPage() {
   });
   const [isSummaryOpen, setIsSummaryOpen] = useState(false);
   const [step, setStep] = useState<Step>("identify");
-  const [isEditingDetails, setIsEditingDetails] = useState(false);
+  const [isAddressOpen, setIsAddressOpen] = useState(false);
+  const [addressName, setAddressName] = useState("");
+  const [addressError, setAddressError] = useState<string | null>(null);
+  const addressSheetRef = useRef<HTMLDivElement | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -652,7 +654,9 @@ export default function CheckoutPage() {
             }
           }
           const isBuyNow = new URLSearchParams(window.location.search).get("buyNow") === "true";
-          setStep(isBuyNow ? "identify" : initialState.initialStep);
+          // Missing details are collected in the address popup on the payment page
+          const nextStep = initialState.initialStep === "details" ? "payment" : initialState.initialStep;
+          setStep(isBuyNow ? "identify" : nextStep);
         } else {
           setStep("identify");
         }
@@ -816,6 +820,10 @@ export default function CheckoutPage() {
     setIsLoading(true);
     setError(null);
     try {
+      // The delivery address is confirmed again for the number just entered
+      setSelectedAddress(null);
+      setAddressName('');
+
       const userResult = await getUserByPhone(phone);
       let customerName = 'Customer';
       if (userResult.success && userResult.data) {
@@ -862,7 +870,7 @@ export default function CheckoutPage() {
         })
         .catch((e: any) => console.warn('[Checkout] Cart tracking init error:', e));
 
-      setStep('details');
+      setStep('payment');
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -885,7 +893,6 @@ export default function CheckoutPage() {
 
         // Get or create user
         const userResult = await getUserByPhone(phone);
-        let isRecurring = false;
         if (userResult.success && userResult.data) {
           setUser(userResult.data);
           setUserId(userResult.data.id);
@@ -897,9 +904,6 @@ export default function CheckoutPage() {
           if (addresses.length > 0) {
             const defaultAddr = addresses.find((a: any) => a.isDefault) || addresses[0];
             setSelectedAddress(defaultAddr);
-            if (userResult.data.firstName && userResult.data.lastName && userResult.data.email) {
-              isRecurring = true;
-            }
           }
         } else {
           const newUserResult = await createOrUpdateUser({ phone });
@@ -908,11 +912,7 @@ export default function CheckoutPage() {
             setUserId(newUserResult.data.id);
           }
         }
-        if (isRecurring) {
-          setStep('payment');
-        } else {
-          setStep('details');
-        }
+        setStep('payment');
       } else {
         throw new Error(result.message);
       }
@@ -1026,33 +1026,112 @@ export default function CheckoutPage() {
     }
   };
 
-  const handleContinueToPayment = useCallback(async () => {
-    setError(null);
+  const hasDeliveryAddress = Boolean(selectedAddress && customerFirstName.trim());
+
+  const openAddressSheet = () => {
+    const fullName = `${customerFirstName} ${customerLastName}`.trim();
+    if (selectedAddress) {
+      const pincode = selectedAddress.pincode || "";
+      const city = selectedAddress.city || "";
+      const state = selectedAddress.state || "";
+      latestPinRef.current = pincode;
+      setAddressForm({
+        type: selectedAddress.type || "HOME",
+        flatHouse: formatAddressStreet(selectedAddress),
+        areaStreet: "",
+        city,
+        state,
+        pincode,
+        isDefault: selectedAddress.isDefault ?? true,
+      });
+      setPinStatus(city && state ? "found" : "failed");
+      setAddressName(fullName);
+    } else {
+      // Keep anything already typed if the popup was closed and reopened
+      setAddressName((typed) => typed || fullName);
+    }
+    setAddressError(null);
+    setIsAddressOpen(true);
+  };
+
+  const closeAddressSheet = () => {
+    if (!isLoading) setIsAddressOpen(false);
+  };
+
+  // Ask for the address as soon as the payment page opens without one
+  useEffect(() => {
+    if (step !== "payment") {
+      setIsAddressOpen(false);
+    } else if (!hasDeliveryAddress) {
+      openAddressSheet();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step]);
+
+  // Lock page scroll while the popup is open and manage keyboard focus
+  useEffect(() => {
+    if (!isAddressOpen) return;
+    const trigger = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const pinInput = addressSheetRef.current?.querySelector<HTMLInputElement>("#checkout-pincode");
+    const target = pinInput && !pinInput.value ? pinInput : addressSheetRef.current;
+    target?.focus({ preventScroll: true });
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      trigger?.focus?.({ preventScroll: true });
+    };
+  }, [isAddressOpen]);
+
+  const handleAddressSheetKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Escape") {
+      closeAddressSheet();
+      return;
+    }
+    if (e.key !== "Tab") return;
+    // Keep Tab focus inside the popup
+    const focusable = Array.from(
+      e.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled), input, textarea"),
+    );
+    if (focusable.length === 0) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (e.shiftKey && (document.activeElement === first || document.activeElement === addressSheetRef.current)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
+
+  const handleSaveDeliveryAddress = useCallback(async () => {
+    setAddressError(null);
     setFieldErrors({});
 
-    if (!customerFirstName.trim()) {
-      setError('Full name is required');
+    const fullName = addressName.trim().replace(/\s+/g, ' ');
+    if (!fullName) {
+      setAddressError('Full name is required');
       return;
     }
     if (pinStatus === 'loading') {
-      setError('Still finding your city and state. Please try again in a moment.');
+      setAddressError('Still finding your city and state. Please try again in a moment.');
       return;
     }
     if (addressForm.pincode.length !== 6 || !addressForm.flatHouse.trim() || !addressForm.city.trim() || !addressForm.state.trim()) {
-      setError('Please fill all delivery address fields');
+      setAddressError('Please fill all delivery address fields');
       return;
     }
 
     setIsLoading(true);
     try {
-      const parts = customerFirstName.trim().split(' ');
+      const parts = fullName.split(' ');
       const fName = parts[0];
-      const lName = parts.slice(1).join(' ') || '';
+      const lName = parts.slice(1).join(' ');
 
       // De-duplicate: check if similar address already exists
-      let existingAddr = savedAddresses.find(addr =>
-        addr.flatHouse?.toLowerCase().trim() === addressForm.flatHouse.toLowerCase().trim() &&
-        addr.areaStreet?.toLowerCase().trim() === addressForm.areaStreet.toLowerCase().trim() &&
+      const existingAddr = savedAddresses.find(addr =>
+        formatAddressStreet(addr).toLowerCase().trim() === addressForm.flatHouse.toLowerCase().trim() &&
         addr.city?.toLowerCase().trim() === addressForm.city.toLowerCase().trim() &&
         addr.state?.toLowerCase().trim() === addressForm.state.toLowerCase().trim() &&
         addr.pincode?.trim() === addressForm.pincode.trim()
@@ -1100,15 +1179,17 @@ export default function CheckoutPage() {
         }
       }
 
-      setStep('payment');
-      setIsEditingDetails(false);
+      setCustomerFirstName(fName);
+      setCustomerLastName(lName);
+      setError(null);
+      setIsAddressOpen(false);
     } catch (err: any) {
-      setError(err.message);
+      setAddressError(err.message);
     } finally {
       setIsLoading(false);
     }
   }, [
-    customerFirstName,
+    addressName,
     addressForm,
     pinStatus,
     savedAddresses,
@@ -1727,6 +1808,10 @@ export default function CheckoutPage() {
 
   const handleProceedToPay = () => {
     if (isLoading || isSubmittingRef.current) return;
+    if (!hasDeliveryAddress) {
+      openAddressSheet();
+      return;
+    }
     if (paymentUi === "cod") {
       void handleFinalOrderClick("COD");
       return;
@@ -1810,141 +1895,175 @@ export default function CheckoutPage() {
     }
   };
 
-  const renderDetailsForm = () => {
-    const isStepPayment = step === 'payment';
-    return (
-      <section className="checkout__section checkout__section--new-address">
-        <div className="checkout__address-intro">
-          <h2>Delivery Address</h2>
-          <p>Where should we send this order?</p>
-        </div>
-        <div className="checkout__new-address-form" onChange={() => setError(null)}>
-          <div className="checkout__new-field">
-            <input
-              id="checkout-pincode"
-              type="text"
-              inputMode="numeric"
-              autoComplete="postal-code"
-              className="checkout__new-input"
-              value={addressForm.pincode}
-              onChange={handlePincodeChange}
-              maxLength={6}
-              placeholder="6-digit PIN code"
-            />
-            <label className="checkout__new-label" htmlFor="checkout-pincode">Pincode*</label>
-            {pinStatus === 'loading' && (
-              <Loader2 size={18} className="checkout__new-check animate-spin" />
-            )}
-            {pinStatus !== 'failed' && addressForm.pincode.length === 6 && addressForm.city && (
-              <CheckCircle2 size={18} className="checkout__new-check" color="#10b981" fill="#d1fae5" />
-            )}
-          </div>
+  const renderAddressSheet = () => (
+    <div
+      className="checkout__sheet-overlay"
+      data-lenis-prevent
+      onClick={(e) => { if (e.target === e.currentTarget) closeAddressSheet(); }}
+      onKeyDown={handleAddressSheetKeyDown}
+    >
+      <div
+        ref={addressSheetRef}
+        className="checkout__sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="checkout-address-title"
+        tabIndex={-1}
+      >
+        <button type="button" className="checkout__sheet-close" onClick={closeAddressSheet} aria-label="Close address form">
+          <X size={20} />
+        </button>
+        <h2 id="checkout-address-title" className="checkout__sheet-title">
+          {selectedAddress ? "Edit Address" : "Add New Address"}
+        </h2>
 
-          <div className="checkout__pin-result" aria-live="polite">
-            {pinStatus === 'loading' && (
-              <span className="checkout__pin-note">Finding your city and state…</span>
-            )}
-            {pinStatus !== 'failed' && addressForm.city && addressForm.state && (
-              <span className="checkout__pin-location">
-                <MapPin size={14} />
-                {addressForm.city}, {addressForm.state}
-              </span>
-            )}
-            {pinStatus === 'failed' && (
-              <span className="checkout__pin-warning">
-                We couldn&apos;t find this pincode. Check it, or enter your city and state.
-              </span>
-            )}
-          </div>
-
-          {/* City and state are typed by hand only when the pincode lookup fails */}
-          {pinStatus === 'failed' && (
-            <div className="checkout__new-row">
+        <form
+          className="checkout__section--new-address checkout__sheet-form"
+          noValidate
+          onSubmit={(e) => { e.preventDefault(); if (!isLoading) handleSaveDeliveryAddress(); }}
+        >
+          <div className="checkout__sheet-body">
+            <div className="checkout__new-address-form" onChange={() => setAddressError(null)}>
               <div className="checkout__new-field">
                 <input
-                  id="checkout-city"
+                  id="checkout-pincode"
                   type="text"
-                  autoComplete="address-level2"
+                  inputMode="numeric"
+                  autoComplete="postal-code"
                   className="checkout__new-input"
-                  value={addressForm.city}
-                  onChange={(e) => setAddressForm({ ...addressForm, city: e.target.value })}
-                  placeholder="City"
+                  value={addressForm.pincode}
+                  onChange={handlePincodeChange}
+                  maxLength={6}
+                  placeholder="6-digit PIN code"
                 />
-                <label className="checkout__new-label" htmlFor="checkout-city">City*</label>
+                <label className="checkout__new-label" htmlFor="checkout-pincode">Pincode*</label>
+                {pinStatus === 'loading' && (
+                  <Loader2 size={18} className="checkout__new-check animate-spin" />
+                )}
+                {pinStatus !== 'failed' && addressForm.pincode.length === 6 && addressForm.city && (
+                  <CheckCircle2 size={18} className="checkout__new-check" color="#10b981" fill="#d1fae5" />
+                )}
               </div>
+
+              <div className="checkout__pin-result" aria-live="polite">
+                {pinStatus === 'loading' && (
+                  <span className="checkout__pin-note">Finding your city and state…</span>
+                )}
+                {pinStatus !== 'failed' && addressForm.city && addressForm.state && (
+                  <span className="checkout__pin-location">
+                    <MapPin size={14} />
+                    {addressForm.city}, {addressForm.state}
+                  </span>
+                )}
+                {pinStatus === 'failed' && (
+                  <span className="checkout__pin-warning">
+                    We couldn&apos;t find this pincode. Check it, or enter your city and state.
+                  </span>
+                )}
+              </div>
+
+              {/* City and state are typed by hand only when the pincode lookup fails */}
+              {pinStatus === 'failed' && (
+                <div className="checkout__new-row">
+                  <div className="checkout__new-field">
+                    <input
+                      id="checkout-city"
+                      type="text"
+                      autoComplete="address-level2"
+                      className="checkout__new-input"
+                      value={addressForm.city}
+                      onChange={(e) => setAddressForm({ ...addressForm, city: e.target.value })}
+                      placeholder="City"
+                    />
+                    <label className="checkout__new-label" htmlFor="checkout-city">City*</label>
+                  </div>
+                  <div className="checkout__new-field">
+                    <input
+                      id="checkout-state"
+                      type="text"
+                      autoComplete="address-level1"
+                      list="checkout-states"
+                      className="checkout__new-input"
+                      value={addressForm.state}
+                      onChange={(e) => setAddressForm({ ...addressForm, state: e.target.value })}
+                      placeholder="State"
+                    />
+                    <label className="checkout__new-label" htmlFor="checkout-state">State*</label>
+                    <datalist id="checkout-states">
+                      {indianStates.map((name) => (
+                        <option key={name} value={name} />
+                      ))}
+                    </datalist>
+                  </div>
+                </div>
+              )}
+
               <div className="checkout__new-field">
                 <input
-                  id="checkout-state"
+                  id="checkout-full-name"
                   type="text"
-                  autoComplete="address-level1"
-                  list="checkout-states"
+                  autoComplete="name"
                   className="checkout__new-input"
-                  value={addressForm.state}
-                  onChange={(e) => setAddressForm({ ...addressForm, state: e.target.value })}
-                  placeholder="State"
+                  value={addressName}
+                  onChange={(e) => setAddressName(e.target.value)}
+                  placeholder="Name of the person receiving it"
                 />
-                <label className="checkout__new-label" htmlFor="checkout-state">State*</label>
-                <datalist id="checkout-states">
-                  {indianStates.map((name) => (
-                    <option key={name} value={name} />
-                  ))}
-                </datalist>
+                <label className="checkout__new-label" htmlFor="checkout-full-name">Full Name*</label>
+              </div>
+
+              <div className="checkout__new-field">
+                <textarea
+                  id="checkout-full-address"
+                  autoComplete="street-address"
+                  rows={2}
+                  className="checkout__new-input checkout__new-input--multiline"
+                  value={addressForm.flatHouse}
+                  onChange={(e) => setAddressForm({ ...addressForm, flatHouse: e.target.value.replace(/[\r\n]+/g, ' '), areaStreet: '' })}
+                  onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
+                  placeholder="House or flat no., building, street, area"
+                />
+                <label className="checkout__new-label" htmlFor="checkout-full-address">Full Address*</label>
               </div>
             </div>
-          )}
-
-          <div className="checkout__new-field">
-            <input
-              id="checkout-full-name"
-              type="text"
-              autoComplete="name"
-              className="checkout__new-input"
-              value={customerFirstName}
-              onChange={(e) => setCustomerFirstName(e.target.value)}
-              placeholder="Name of the person receiving it"
-            />
-            <label className="checkout__new-label" htmlFor="checkout-full-name">Full Name*</label>
           </div>
 
-          <div className="checkout__new-field">
-            <textarea
-              id="checkout-full-address"
-              autoComplete="street-address"
-              rows={2}
-              className="checkout__new-input checkout__new-input--multiline"
-              value={addressForm.flatHouse}
-              onChange={(e) => setAddressForm({ ...addressForm, flatHouse: e.target.value.replace(/[\r\n]+/g, ' '), areaStreet: '' })}
-              onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
-              placeholder="House or flat no., building, street, area"
-            />
-            <label className="checkout__new-label" htmlFor="checkout-full-address">Full Address*</label>
+          <div className="checkout__sheet-footer">
+            {addressError && <span className="checkout__error" role="alert">{addressError}</span>}
+            <button type="submit" className="checkout__sheet-submit" disabled={isLoading}>
+              {isLoading ? <Loader2 className="animate-spin" size={18} /> : "Deliver Here"}
+            </button>
+            <p className="checkout__legal">By proceeding, I agree to T&amp;C &amp; Privacy Policy</p>
           </div>
-        </div>
+        </form>
+      </div>
+    </div>
+  );
 
-        {error && <span className="checkout__error" style={{ marginTop: '16px' }}>{error}</span>}
-
-        <div className={`checkout__mobile-sticky-bottom${isStepPayment ? '' : ' checkout__step-sticky'}`}>
-          <button className="checkout__continue-btn" onClick={handleContinueToPayment} disabled={isLoading}>
-            {isLoading ? <Loader2 className="animate-spin" size={18} /> : isStepPayment ? 'Confirm details' : 'Continue'}
-          </button>
-          <p className="checkout__legal">By proceeding, I agree to T&amp;C &amp; Privacy Policy</p>
-
-          <div className="checkout__powered-by-wrapper">
-            <div className="checkout__powered-by">
-              <span>Powered by</span>
-              <img src="/evoc-logo.png" alt="EvocLabs" className="checkout__evoc-logo" />
+  const renderDeliveryCard = () => {
+    if (!hasDeliveryAddress) {
+      return (
+        <>
+          <div className="checkout__addr-head">
+            <h2>Your Address</h2>
+          </div>
+          <div className="checkout__deliver">
+            <div className="checkout__deliver-main">
+              <span className="checkout__deliver-icon"><MapPin size={18} /></span>
+              <div className="checkout__deliver-copy">
+                <p className="checkout__deliver-name">Add Delivery Address</p>
+                <p className="checkout__deliver-line">Where should we send your order?</p>
+              </div>
+              <button type="button" className="checkout__deliver-btn" onClick={openAddressSheet}>
+                Add
+              </button>
             </div>
           </div>
-        </div>
-      </section>
-    );
-  };
+        </>
+      );
+    }
 
-  const renderDeliveryCapsule = () => {
-    if (!selectedAddress) return null;
     const addressLine = [
-      selectedAddress.flatHouse,
-      selectedAddress.areaStreet,
+      formatAddressStreet(selectedAddress),
       selectedAddress.city,
       selectedAddress.state,
       selectedAddress.pincode,
@@ -1956,21 +2075,26 @@ export default function CheckoutPage() {
       <>
         <div className="checkout__addr-head">
           <h2>Your Address</h2>
-          <button type="button" onClick={() => setIsEditingDetails(true)}>
-            Change
-          </button>
         </div>
-        <div className="checkout__addr-card">
-          <MapPin size={16} strokeWidth={2} />
-          <div className="checkout__addr-copy">
-            {displayName && <p className="checkout__addr-name">{displayName}</p>}
-            {displayPhone && <p className="checkout__addr-phone">{displayPhone}</p>}
-            <p className="checkout__addr-line">{addressLine}</p>
+        <div className="checkout__deliver">
+          <div className="checkout__deliver-main">
+            <span className="checkout__deliver-icon"><MapPin size={18} /></span>
+            <div className="checkout__deliver-copy">
+              <div className="checkout__deliver-head">
+                <p className="checkout__deliver-name">Deliver to {displayName}</p>
+                <button type="button" className="checkout__deliver-btn" onClick={openAddressSheet}>
+                  Change
+                </button>
+              </div>
+              <p className="checkout__deliver-line">{addressLine}</p>
+              {displayPhone && <p className="checkout__deliver-phone">{displayPhone}</p>}
+            </div>
           </div>
-        </div>
-        <div className="checkout__addr-eta">
-          <Truck size={15} strokeWidth={2} />
-          <span>{effectiveShippingFee === 0 ? "Free delivery in 3–6 days" : "Deliver in 3–6 days"}</span>
+          <div className="checkout__addr-eta">
+            <Truck size={16} strokeWidth={2} />
+            <span>{effectiveShippingFee === 0 ? "Free delivery in 3–6 days" : "Deliver in 3–6 days"}</span>
+            {effectiveShippingFee === 0 && <em className="checkout__deliver-free">Free</em>}
+          </div>
         </div>
       </>
     );
@@ -2000,11 +2124,6 @@ export default function CheckoutPage() {
     );
   }
 
-  const loginDone = isStepActive(step, "details");
-  const addressDone = step === "payment" || step === "success";
-  const loginCurrent = step === "identify" || step === "verify";
-  const addressCurrent = step === "details";
-  const paymentCurrent = step === "payment" || step === "success";
   const payableTotal = paymentUi === "partial" && partialSplit
     ? partialSplit.total
     : Math.max(
@@ -2031,7 +2150,7 @@ export default function CheckoutPage() {
   const bagSavings = Math.round(compareAtSavings + displayDiscountTotal);
 
   return (
-    <div className={`checkout${step === "identify" ? " checkout--identify" : ""}${step === "details" || step === "payment" || step === "success" ? " checkout--clean" : ""}${step === "details" ? " checkout--details" : ""}${step === "payment" ? " checkout--payment" : ""}`}>
+    <div className={`checkout${step === "identify" ? " checkout--identify" : ""}${step === "payment" || step === "success" ? " checkout--clean" : ""}${step === "payment" ? " checkout--payment" : ""}`}>
       {successNotice && (
         <div className="checkout__success-banner" role="status">
           Order placed successfully
@@ -2039,24 +2158,7 @@ export default function CheckoutPage() {
       )}
       <h1 className="checkout__title">Checkout</h1>
 
-      {(step === "details" || step === "payment" || step === "success") && (
-      <div className="checkout__progress" aria-label="Checkout progress">
-        <div className={`checkout__progress-item ${loginDone ? "is-done" : ""} ${loginCurrent ? "is-current" : ""}`}>
-          <span className="checkout__progress-dot">{loginDone ? <Check size={14} strokeWidth={2.5} /> : "1"}</span>
-          <span className="checkout__progress-label">Login</span>
-        </div>
-        <div className={`checkout__progress-line ${loginDone ? "is-done" : ""}`} />
-        <div className={`checkout__progress-item ${addressDone ? "is-done" : ""} ${addressCurrent ? "is-current" : ""}`}>
-          <span className="checkout__progress-dot">{addressDone ? <Check size={14} strokeWidth={2.5} /> : "2"}</span>
-          <span className="checkout__progress-label">Address</span>
-        </div>
-        <div className={`checkout__progress-line ${addressDone ? "is-done" : ""}`} />
-        <div className={`checkout__progress-item ${paymentCurrent ? "is-current" : ""} ${step === "success" ? "is-done" : ""}`}>
-          <span className="checkout__progress-dot">{step === "success" ? <Check size={14} strokeWidth={2.5} /> : "3"}</span>
-          <span className="checkout__progress-label">Payment</span>
-        </div>
-      </div>
-      )}
+      {step === "payment" && isAddressOpen && renderAddressSheet()}
 
       <div className="checkout__layout">
         <div className="checkout__form">
@@ -2197,12 +2299,10 @@ export default function CheckoutPage() {
             </section>
           )}
 
-          {step === 'details' && renderDetailsForm()}
-
           {step === "payment" && (
             <div className="checkout__pay-sheet">
               <div className="checkout__pay-group">
-                {isEditingDetails ? renderDetailsForm() : renderDeliveryCapsule()}
+                {renderDeliveryCard()}
               </div>
 
               <button type="button" className="checkout__offers-tab" onClick={() => setOffersOpen(true)}>
@@ -2221,7 +2321,7 @@ export default function CheckoutPage() {
                       : `${offerCount} offer${offerCount === 1 ? "" : "s"} available`}
                   </em>
                 </span>
-                <span className="checkout__offers-tab-cta">OFFERS</span>
+                <span className="checkout__offers-tab-cta">OFFERS <ChevronRight size={13} /></span>
               </button>
 
               <div className="checkout__pay-group">
@@ -2390,9 +2490,9 @@ export default function CheckoutPage() {
                   type="button"
                   className="checkout__pay-proceed"
                   onClick={handleProceedToPay}
-                  disabled={isLoading || !paymentUi}
+                  disabled={isLoading || (hasDeliveryAddress && !paymentUi)}
                 >
-                  {isLoading ? <Loader2 className="animate-spin" size={18} /> : paymentUi === "partial" && partialSplit ? `Pay ₹${partialSplit.prepaidAmount.toLocaleString("en-IN")} now` : "Confirm Order"}
+                  {isLoading ? <Loader2 className="animate-spin" size={18} /> : !hasDeliveryAddress ? "Add Delivery Address" : paymentUi === "partial" && partialSplit ? `Pay ₹${partialSplit.prepaidAmount.toLocaleString("en-IN")} now` : "Confirm Order"}
                 </button>
                 <div className="checkout__pay-meta">
                   <span><Lock size={12} /> Secure &amp; Encrypted</span>
