@@ -18,6 +18,11 @@ const addressSchema = z.object({
   isDefault: z.boolean().optional(),
 });
 
+// areaStreet is empty when the customer enters a single full address
+function formatStreet(address: { flatHouse: string; areaStreet: string }): string {
+  return [address.flatHouse, address.areaStreet].filter(Boolean).join(', ');
+}
+
 export async function getStorefrontCodFee(): Promise<number> {
   const { settings } = await getCheckoutSettings();
   return settings?.codFee ?? 0;
@@ -304,7 +309,7 @@ export async function createOrder(data: z.infer<typeof orderInputSchema>) {
             shippingAddress: {
               firstName: orderData.firstName,
               lastName: orderData.lastName || '',
-              street: `${shippingAddress.flatHouse}, ${shippingAddress.areaStreet}`,
+              street: formatStreet(shippingAddress),
               city: shippingAddress.city,
               state: shippingAddress.state,
               zipCode: shippingAddress.pincode,
@@ -314,7 +319,7 @@ export async function createOrder(data: z.infer<typeof orderInputSchema>) {
             billingAddress: {
               firstName: orderData.firstName,
               lastName: orderData.lastName || '',
-              street: `${shippingAddress.flatHouse}, ${shippingAddress.areaStreet}`,
+              street: formatStreet(shippingAddress),
               city: shippingAddress.city,
               state: shippingAddress.state,
               zipCode: shippingAddress.pincode,
@@ -351,7 +356,7 @@ export async function createOrder(data: z.infer<typeof orderInputSchema>) {
           shippingAddress: {
             firstName: orderData.firstName,
             lastName: orderData.lastName || '',
-            street: `${shippingAddress.flatHouse}, ${shippingAddress.areaStreet}`,
+            street: formatStreet(shippingAddress),
             city: shippingAddress.city,
             state: shippingAddress.state,
             zipCode: shippingAddress.pincode,
@@ -361,7 +366,7 @@ export async function createOrder(data: z.infer<typeof orderInputSchema>) {
           billingAddress: {
             firstName: orderData.firstName,
             lastName: orderData.lastName || '',
-            street: `${shippingAddress.flatHouse}, ${shippingAddress.areaStreet}`,
+            street: formatStreet(shippingAddress),
             city: shippingAddress.city,
             state: shippingAddress.state,
             zipCode: shippingAddress.pincode,
@@ -408,8 +413,8 @@ export async function createOrder(data: z.infer<typeof orderInputSchema>) {
             shippingAddress: {
               firstName: orderData.firstName,
               lastName: orderData.lastName || '',
-              line1: `${shippingAddress.flatHouse}, ${shippingAddress.areaStreet}`,
-              addressLine1: `${shippingAddress.flatHouse}, ${shippingAddress.areaStreet}`,
+              line1: formatStreet(shippingAddress),
+              addressLine1: formatStreet(shippingAddress),
               city: shippingAddress.city,
               state: shippingAddress.state,
               zip: shippingAddress.pincode,
@@ -422,8 +427,8 @@ export async function createOrder(data: z.infer<typeof orderInputSchema>) {
             billingAddress: {
               firstName: orderData.firstName,
               lastName: orderData.lastName || '',
-              line1: `${shippingAddress.flatHouse}, ${shippingAddress.areaStreet}`,
-              addressLine1: `${shippingAddress.flatHouse}, ${shippingAddress.areaStreet}`,
+              line1: formatStreet(shippingAddress),
+              addressLine1: formatStreet(shippingAddress),
               city: shippingAddress.city,
               state: shippingAddress.state,
               zip: shippingAddress.pincode,
@@ -589,8 +594,8 @@ export async function createCodOrder(data: {
     shippingAddress: {
       firstName: data.firstName || '',
       lastName: data.lastName || '',
-      line1: `${data.shippingAddress.flatHouse}, ${data.shippingAddress.areaStreet}`,
-      addressLine1: `${data.shippingAddress.flatHouse}, ${data.shippingAddress.areaStreet}`,
+      line1: formatStreet(data.shippingAddress),
+      addressLine1: formatStreet(data.shippingAddress),
       city: data.shippingAddress.city,
       state: data.shippingAddress.state,
       zip: data.shippingAddress.pincode,
@@ -602,8 +607,8 @@ export async function createCodOrder(data: {
     billingAddress: {
       firstName: data.firstName || '',
       lastName: data.lastName || '',
-      line1: `${data.shippingAddress.flatHouse}, ${data.shippingAddress.areaStreet}`,
-      addressLine1: `${data.shippingAddress.flatHouse}, ${data.shippingAddress.areaStreet}`,
+      line1: formatStreet(data.shippingAddress),
+      addressLine1: formatStreet(data.shippingAddress),
       city: data.shippingAddress.city,
       state: data.shippingAddress.state,
       zip: data.shippingAddress.pincode,
