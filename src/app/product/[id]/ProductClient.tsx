@@ -186,7 +186,21 @@ export default function ProductClient({
     const handleEditorMessage = (event: MessageEvent) => {
       if (event.data?.type === "ORBIT_CUSTOMIZATION_UPDATE") {
         const data = event.data.data || {};
-        setPageSettings({ ...data.homePageConfig?.productPageSettings, ...data.homePageConfig?.productPageOverrides?.[product.id] });
+        const nextSettings = { ...data.homePageConfig?.productPageSettings, ...data.homePageConfig?.productPageOverrides?.[product.id] };
+        setPageSettings(nextSettings);
+        const related = document.querySelector<HTMLElement>('[data-orbit-section-id="related-products"]');
+        if (related) {
+          related.hidden = nextSettings.showRelatedProducts === false;
+          related.classList.remove("product-related--grid", "product-related--carousel");
+          related.classList.add(`product-related--${nextSettings.relatedLayout || "grid"}`);
+          const heading = related.querySelector("h2");
+          if (heading) heading.textContent = nextSettings.relatedHeading || "YOU MAY ALSO LIKE";
+          const grid = related.querySelector<HTMLElement>(".product-related__grid");
+          if (grid) {
+            grid.style.setProperty("--related-columns", String(nextSettings.relatedColumns || 4));
+            grid.style.setProperty("--related-image-fit", nextSettings.relatedImageFit || "cover");
+          }
+        }
       }
       if (event.data?.type === "ORBIT_SCROLL_TO_SECTION") {
         if (event.data.sectionId === "product-description") setActiveTab("description");
@@ -206,6 +220,7 @@ export default function ProductClient({
     if (sessionStorage.getItem("orbitEditorPreview") !== "true") return;
     window.parent.postMessage({ type: "ORBIT_EDITOR_PRODUCT_PAGE", productId: product.id }, "*");
     const selectSection = (event: MouseEvent) => {
+      if ((event.target as HTMLElement).closest(".product-page__content-disclosure > summary, .product-page__faq-item > summary")) return;
       const section = (event.target as HTMLElement).closest<HTMLElement>("[data-orbit-section-id]");
       if (!section) return;
       event.preventDefault();
@@ -272,6 +287,24 @@ export default function ProductClient({
       }));
     }
     return [];
+  })();
+  const descriptionBlocks: Array<{ id: string; type: string; title: string; enabled?: boolean; content?: string; imageUrl?: string; imageAlt?: string; items?: Array<{ id?: string; question: string; answer: string }> }> = (() => {
+    const raw = pageSettings.descriptionBlocksOverride;
+    let parsed = raw;
+    if (typeof raw === "string") {
+      try { parsed = JSON.parse(raw); } catch { return []; }
+    }
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((block: any) => block && typeof block === "object" && ["ingredients", "how-to", "faq", "custom"].includes(block.type) && String(block.title || "").trim()).map((block: any, index: number) => ({
+      id: String(block.id || `product-content-${index}`),
+      type: block.type,
+      title: String(block.title).trim(),
+      enabled: block.enabled !== false,
+      content: typeof block.content === "string" ? block.content : "",
+      imageUrl: typeof block.imageUrl === "string" && (/^https?:\/\//i.test(block.imageUrl.trim()) || /^\/(?!\/)/.test(block.imageUrl.trim())) ? block.imageUrl.trim() : "",
+      imageAlt: typeof block.imageAlt === "string" ? block.imageAlt.trim() : "",
+      items: Array.isArray(block.items) ? block.items.filter((item: any) => item && String(item.question || "").trim() && String(item.answer || "").trim()).map((item: any, itemIndex: number) => ({ id: String(item.id || `${index}-${itemIndex}`), question: String(item.question).trim(), answer: String(item.answer).trim() })) : [],
+    })).filter((block: any) => block.enabled && (block.type === "faq" ? block.items.length > 0 : Boolean(block.content.trim() || (block.type === "ingredients" && block.imageUrl))));
   })();
 
   const isBestseller = Boolean(
@@ -655,6 +688,8 @@ export default function ProductClient({
         "--product-title-align": pageSettings.titleAlign || undefined,
         "--product-original-price-color": pageSettings.originalPriceColor || undefined,
         "--product-discount-color": pageSettings.discountColor || undefined,
+        "--product-sale-timer-color": pageSettings.saleTimerColor || undefined,
+        "--product-recent-sales-color": pageSettings.recentSalesColor || undefined,
         "--product-tab-active": pageSettings.tabActiveColor || undefined,
         "--product-tab-divider": pageSettings.tabDividerColor || undefined,
         "--product-description-bg": pageSettings.descriptionBackground || undefined,
@@ -670,6 +705,9 @@ export default function ProductClient({
         "--product-button-radius": pageSettings.buttonRadius !== undefined ? `${pageSettings.buttonRadius}px` : undefined,
         "--product-gallery-radius": pageSettings.galleryRadius !== undefined ? `${pageSettings.galleryRadius}px` : undefined,
         "--product-price-layout": pageSettings.priceLayout || undefined,
+        "--product-spec-divider": pageSettings.specDividerColor || undefined,
+        "--product-reel-aspect": pageSettings.reelsAspect || undefined,
+        "--product-reel-radius": pageSettings.reelsRadius !== undefined ? `${pageSettings.reelsRadius}px` : undefined,
       } as React.CSSProperties}>
         <div className="product-page__container">
           <div className={`product-page__gallery product-page__gallery--${pageSettings.galleryLayout || "thumbs-left"}`} data-orbit-section-id="product-gallery">
@@ -748,12 +786,12 @@ export default function ProductClient({
           </div>
 
           <div className="product-page__info">
-            {product.brand && (
+            {pageSettings.showBrand !== false && product.brand && (
               <span className="product-page__brand">{product.brand}</span>
             )}
 
               {pageSettings.showBadges !== false && (isBestseller || isFastSelling) && (
-                <div className="product-page__badge-capsules">
+                <div className={`product-page__badge-capsules product-page__badge-capsules--${pageSettings.badgeStyle || "pill"}`}>
                   {isBestseller && (
                     <span className="badge-capsule badge-capsule--bestseller">
                       <Star size={12} className="badge-capsule__icon" />
@@ -769,7 +807,7 @@ export default function ProductClient({
                 </div>
               )}
 
-              <h1 className="product-page__title">{pageSettings.titleOverride || product.name}</h1>
+              <h1 className={`product-page__title product-page__title--${pageSettings.titleLayout || "prominent"}`}>{pageSettings.titleOverride || product.name}</h1>
 
               {pageSettings.showRating !== false && <div className="product-page__rating">
                 <span>Ratings : </span>
@@ -793,13 +831,13 @@ export default function ProductClient({
               </div>
 
               {pageSettings.showSaleTimer !== false && <div className="product-page__sale-timer">
-              <span className="sale-live-badge">Sale Is Live!</span>
+              <span className="sale-live-badge">{pageSettings.saleLabel || "Sale Is Live!"}</span>
               <span className="sale-countdown">
                 <Clock size={16} className="sale-clock-icon" />
                 <SaleCountdown />
               </span>
             </div>}
-            {lowStock ? <p className="product-page__low-stock">Low stock</p> : null}
+            {pageSettings.showLowStock !== false && lowStock ? <p className="product-page__low-stock">Low stock</p> : null}
 
             {pageSettings.showRecentSales !== false && recentSalesCount && Number(recentSalesCount) > 0 && (
               <div className="product-page__recent-sales-strip">
@@ -1096,6 +1134,17 @@ export default function ProductClient({
                   </p>
                 )}
               </div>
+              {descriptionBlocks.map((block) => (
+                <section key={block.id} className={`product-page__content-block product-page__content-block--${block.type}`}>
+                  <details className="product-page__content-disclosure">
+                    <summary className="product-page__content-heading">{block.title}</summary>
+                    <div className="product-page__content-body">
+                      {block.type === "ingredients" && block.imageUrl && <img className="product-page__content-image" src={block.imageUrl} alt={block.imageAlt || block.title} loading="lazy" />}
+                      {block.type === "faq" ? <div className="product-page__faq-list">{block.items?.map((item) => <details key={item.id} className="product-page__faq-item"><summary>{item.question}</summary><div className="product-page__faq-answer">{item.answer}</div></details>)}</div> : block.content ? <div className="product-page__rich-description" dangerouslySetInnerHTML={{ __html: decodeAndFormatHtml(block.content) }} /> : null}
+                    </div>
+                  </details>
+                </section>
+              ))}
             </div>
           )}
 
@@ -1103,6 +1152,8 @@ export default function ProductClient({
             <div data-orbit-section-id="product-reviews">
             <ProductReviews
               productId={product.id}
+              productName={product.name || product.title || "This product"}
+              productImage={galleryImages[0]}
               subdomain={subdomain}
               initialReviews={product.reviews || []}
               renderStars={renderStars}
@@ -1151,7 +1202,7 @@ export default function ProductClient({
           reelsSection.reels.length > 0 && (
             <div
               data-orbit-section-id="product-reels"
-              className="w-full scroll-fade-up"
+              className={`w-full scroll-fade-up product-page__reels product-page__reels--${pageSettings.reelsLayout || "carousel"}`}
               style={{ marginTop: "48px", marginBottom: "8px" }}
             >
               <h2 className="product-reels__heading" style={{color:pageSettings.reelsHeadingColor}}>{pageSettings.reelsHeading || "See what is happening"}</h2>

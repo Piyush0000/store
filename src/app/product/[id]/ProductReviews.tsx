@@ -8,6 +8,8 @@ import { resolveMediaUrl } from "@/lib/media";
 
 type Props = {
   productId: string;
+  productName: string;
+  productImage?: string;
   subdomain?: string;
   initialReviews?: ProductReview[];
   renderStars: (rating: number) => ReactNode;
@@ -34,11 +36,13 @@ function mediaItems(review: ProductReview): ProductReviewMedia[] {
     .filter((item): item is ProductReviewMedia => Boolean(item));
 }
 
-export default function ProductReviews({ productId, subdomain, initialReviews = [], renderStars }: Props) {
+export default function ProductReviews({ productId, productName, productImage, subdomain, initialReviews = [], renderStars }: Props) {
   const [reviews, setReviews] = useState<ProductReview[]>(initialReviews);
+  const [step, setStep] = useState<1 | 2>(1);
   const [name, setName] = useState("");
+  const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
-  const [rating, setRating] = useState(5);
+  const [rating, setRating] = useState(0);
   const [files, setFiles] = useState<File[]>([]);
   const [previews, setPreviews] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -91,6 +95,7 @@ export default function ProductReviews({ productId, subdomain, initialReviews = 
         productId,
         userName: name.trim(),
         rating,
+        title: title.trim() || undefined,
         content: content.trim(),
         media,
       }, subdomain);
@@ -98,7 +103,7 @@ export default function ProductReviews({ productId, subdomain, initialReviews = 
         id: String(result.review?.id || Date.now()),
         userName: name.trim(),
         rating,
-        title: "",
+        title: title.trim(),
         content: content.trim(),
         media: (result.review?.media as ProductReviewMedia[]) || media,
         createdAt: String(result.review?.createdAt || new Date().toISOString()),
@@ -106,8 +111,10 @@ export default function ProductReviews({ productId, subdomain, initialReviews = 
       setReviews((prev) => [created, ...prev]);
       setVisibleCount((count) => Math.max(count, PAGE_SIZE));
       setName("");
+      setTitle("");
       setContent("");
-      setRating(5);
+      setRating(0);
+      setStep(1);
       previews.forEach((url) => URL.revokeObjectURL(url));
       setFiles([]);
       setPreviews([]);
@@ -122,50 +129,82 @@ export default function ProductReviews({ productId, subdomain, initialReviews = 
   return (
     <div className="product-page__reviews">
       <form className="product-page__review-form" onSubmit={onSubmit}>
-        <h3 className="product-page__section-title">Write a review</h3>
-        <div className="product-page__review-stars-pick" role="radiogroup" aria-label="Rating">
-          {[1, 2, 3, 4, 5].map((value) => (
-            <button
-              key={value}
-              type="button"
-              className={value <= rating ? "is-on" : ""}
-              onClick={() => setRating(value)}
-              aria-label={`${value} star${value === 1 ? "" : "s"}`}
-            >
-              <Star size={22} fill={value <= rating ? "#FFC107" : "none"} stroke="#FFC107" />
-            </button>
-          ))}
-        </div>
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name*" required />
-        <textarea value={content} onChange={(e) => setContent(e.target.value)} placeholder="Share your experience*" rows={4} required />
-        <label className="product-page__review-upload">
-          <input
-            type="file"
-            accept="image/*,video/*"
-            multiple
-            onChange={(e) => onPickFiles(e.target.files)}
-          />
-          Add photos (max 2 MB) or videos (max 10 MB), up to {MAX_FILES}
-        </label>
-        {previewsMemo.length > 0 && (
-          <div className="product-page__review-previews">
-            {files.map((file, index) => (
-              <div key={`${file.name}-${index}`} className="product-page__review-preview">
-                {file.type.startsWith("video/") ? (
-                  <video src={previewsMemo[index]} muted />
-                ) : (
-                  <img src={previewsMemo[index]} alt="" />
-                )}
-                <button type="button" onClick={() => removeFile(index)} aria-label="Remove file">×</button>
+        <div className="product-page__review-step-label">Step {step} of 2</div>
+        {step === 1 ? (
+          <section className="product-page__review-rating-step" aria-labelledby="review-rating-heading">
+            <h3 id="review-rating-heading">How would you rate this product?</h3>
+            <p>We’d love to hear about your experience.</p>
+            {productImage ? <img className="product-page__review-product-image" src={resolveMediaUrl(productImage) || productImage} alt={productName} /> : <div className="product-page__review-product-placeholder" aria-hidden="true">{productName.trim().charAt(0)}</div>}
+            <strong className="product-page__review-product-name">{productName}</strong>
+            <div className="product-page__review-stars-pick product-page__review-stars-pick--large" role="radiogroup" aria-label="Choose a product rating">
+              {[1, 2, 3, 4, 5].map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={rating === value}
+                  className={value <= rating ? "is-on" : ""}
+                  onClick={() => { setRating(value); setError(null); }}
+                  aria-label={`${value} star${value === 1 ? "" : "s"}`}
+                >
+                  <Star size={36} fill={value <= rating ? "currentColor" : "none"} />
+                </button>
+              ))}
+            </div>
+            <div className="product-page__review-rating-captions"><span>Poor</span><span>Great</span></div>
+            {error && <p className="product-page__review-error">{error}</p>}
+            {done && <p className="product-page__review-ok">{done}</p>}
+            <button type="button" className="product-page__review-submit" onClick={() => {
+              if (rating < 1) { setError("Choose a star rating to continue."); return; }
+              setError(null);
+              setDone(null);
+              setStep(2);
+            }}>Continue</button>
+          </section>
+        ) : (
+          <section className="product-page__review-details-step" aria-label="Write your review">
+            <div className="product-page__review-selected-rating">
+              <span>{productName}</span>
+              <div className="product-page__review-stars-pick" role="group" aria-label={`${rating} star rating`}>
+                {[1, 2, 3, 4, 5].map((value) => <Star key={value} size={20} fill={value <= rating ? "currentColor" : "none"} />)}
               </div>
-            ))}
-          </div>
+            </div>
+            <label className="product-page__review-field-label">Your name <span>(Required)</span>
+              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" required />
+            </label>
+            <label className="product-page__review-field-label">Review content <span>(Required)</span>
+              <textarea value={content} onChange={(e) => setContent(e.target.value)} placeholder="Start writing here..." rows={4} required />
+            </label>
+            <label className="product-page__review-field-label">Review title <span>(Optional)</span>
+              <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Give your review a title" />
+            </label>
+            <label className="product-page__review-upload">
+              <input
+                type="file"
+                accept="image/*,video/*"
+                multiple
+                onChange={(e) => onPickFiles(e.target.files)}
+              />
+              Add photos (max 2 MB) or videos (max 10 MB), up to {MAX_FILES}
+            </label>
+            {previewsMemo.length > 0 && (
+              <div className="product-page__review-previews">
+                {files.map((file, index) => (
+                  <div key={`${file.name}-${index}`} className="product-page__review-preview">
+                    {file.type.startsWith("video/") ? <video src={previewsMemo[index]} muted /> : <img src={previewsMemo[index]} alt="" />}
+                    <button type="button" onClick={() => removeFile(index)} aria-label="Remove file">×</button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <p className="product-page__review-privacy-note">We’ll only contact you about your review if necessary. By submitting, you agree to the store’s review terms and privacy policy.</p>
+            {error && <p className="product-page__review-error">{error}</p>}
+            <div className="product-page__review-step-actions">
+              <button type="button" className="product-page__review-back" onClick={() => { setError(null); setStep(1); }}>← Back</button>
+              <button type="submit" className="product-page__review-submit" disabled={busy}>{busy ? "Submitting…" : "Submit review"}</button>
+            </div>
+          </section>
         )}
-        {error && <p className="product-page__review-error">{error}</p>}
-        {done && <p className="product-page__review-ok">{done}</p>}
-        <button type="submit" className="product-page__review-submit" disabled={busy}>
-          {busy ? "Submitting..." : "Submit review"}
-        </button>
       </form>
 
       {reviews.length === 0 ? (

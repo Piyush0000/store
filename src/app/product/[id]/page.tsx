@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 import { fetchCataloguePage, fetchStorefront, fetchProduct, Testimonial, TestimonialSection } from "@/lib/api";
 import { getServerSubdomain, getServerStoreId } from "@/lib/server-utils";
 import ProductClient from "./ProductClient";
-import ProductCard from "@/components/ProductCard";
+import RelatedProductsClient from "./RelatedProductsClient";
 
 /**
  * Safely validates and sanitizes a URL.
@@ -61,7 +61,6 @@ async function RelatedProductsSection({
   fallbackCategory: string | undefined;
   settings: Record<string, any>;
 }) {
-  if (settings.showRelatedProducts === false) return null;
   let relatedProducts: any[] = [];
   try {
     const source = settings.relatedSource || "same-category";
@@ -76,18 +75,7 @@ async function RelatedProductsSection({
     return null;
   }
 
-  if (relatedProducts.length === 0) return null;
-
-  return (
-    <section className={`featured-collection scroll-fade-up product-page__related product-related--${settings.relatedLayout || "grid"}`} data-orbit-section-id="related-products">
-      <h2 className="section-title inline-block mb-2">{settings.relatedHeading || "YOU MAY ALSO LIKE"}</h2>
-      <div className="product-related__grid" style={{"--related-columns":settings.relatedColumns || 4,"--related-image-fit":settings.relatedImageFit || "cover"} as React.CSSProperties}>
-        {relatedProducts.map((p: any) => (
-          <ProductCard key={p.id} product={p} />
-        ))}
-      </div>
-    </section>
-  );
+  return <RelatedProductsClient initialProducts={relatedProducts} productId={productId} targetCategory={targetCategory} fallbackCategory={fallbackCategory} subdomain={subdomain} storeId={storeId} initialSettings={settings} />;
 }
 
 function RelatedProductsSkeleton() {
