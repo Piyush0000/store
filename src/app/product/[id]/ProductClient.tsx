@@ -220,8 +220,12 @@ export default function ProductClient({
     if (sessionStorage.getItem("orbitEditorPreview") !== "true") return;
     window.parent.postMessage({ type: "ORBIT_EDITOR_PRODUCT_PAGE", productId: product.id }, "*");
     const selectSection = (event: MouseEvent) => {
-      if ((event.target as HTMLElement).closest(".product-page__content-disclosure > summary, .product-page__faq-item > summary")) return;
-      const section = (event.target as HTMLElement).closest<HTMLElement>("[data-orbit-section-id]");
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target) return;
+      // Keep actual storefront controls interactive inside the editor iframe.
+      // Section selection should only capture clicks on the surrounding content.
+      if (target.closest("button, a, input, textarea, select, label, summary, [role='button'], [role='radio'], [contenteditable='true']")) return;
+      const section = target.closest<HTMLElement>("[data-orbit-section-id]");
       if (!section) return;
       event.preventDefault();
       event.stopPropagation();
