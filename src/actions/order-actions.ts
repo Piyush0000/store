@@ -156,6 +156,114 @@ function getApiBase(): string {
   return apiBase.replace(/\/+$/, '');
 }
 
+function needsBackendPaymentSync(order: {
+  paymentMethod?: string | null;
+  paymentStatus?: string | null;
+  status?: string | null;
+  orderNumber?: string | null;
+  customerEmail?: string | null;
+}): boolean {
+  const method = String(order.paymentMethod || '').toUpperCase();
+  const localPaymentStatus = String(order.paymentStatus || '').toUpperCase();
+  const localStatus = String(order.status || '').toUpperCase();
+  return (
+    method !== 'COD' &&
+    localPaymentStatus === 'PENDING' &&
+    localStatus !== 'CANCELLED' &&
+    Boolean(order.orderNumber && order.customerEmail)
+  );
+}
+
+/**
+ * Reconciles a locally-PENDING online order with Orbit backend's authoritative order record.
+ * Handles cases where a payment gateway webhook confirmed the order on Orbit after the
+ * customer's mobile/in-app browser dropped the client-side redirect callback.
+ */
+async function syncPendingOrderWithBackend<
+  T extends {
+    id: string;
+    orderNumber: string;
+    customerEmail: string;
+    paymentMethod?: string | null;
+    paymentStatus?: string | null;
+    status?: string | null;
+    fulfillmentStatus?: string | null;
+  },
+>(order: T): Promise<T> {
+  try {
+    if (!needsBackendPaymentSync(order)) {
+      return order;
+    }
+
+    const apiBase = getApiBase();
+    const lookupUrl = `${apiBase.replace('/storefront/public', '/orders')}/lookup`;
+    const response = await fetch(lookupUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        orderNumber: order.orderNumber,
+        email: order.customerEmail,
+      }),
+      cache: 'no-store',
+      signal: typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(3000) : undefined,
+    });
+
+    if (!response.ok) {
+      return order;
+    }
+
+    const payload = await response.json().catch(() => null);
+    const remoteOrder = payload?.order;
+    if (!remoteOrder) {
+      return order;
+    }
+
+    const remotePaymentStatus = String(remoteOrder.paymentStatus || '').toUpperCase();
+    if (remotePaymentStatus !== 'PAID') {
+      return order;
+    }
+
+    const remoteStatus = String(remoteOrder.status || '').toUpperCase();
+    const nextStatus = remoteStatus && remoteStatus !== 'PENDING' ? remoteStatus : 'CONFIRMED';
+    const nextFulfillment = remoteOrder.fulfillmentStatus || order.fulfillmentStatus || 'UNFULFILLED';
+
+    const updated = await prisma.order.update({
+      where: { id: order.id },
+      data: {
+        paymentStatus: 'PAID',
+        status: nextStatus,
+        fulfillmentStatus: nextFulfillment,
+      },
+      include: { items: true },
+    });
+
+    return updated as unknown as T;
+  } catch (err: any) {
+    console.warn(`[syncPendingOrderWithBackend] Non-blocking sync warning for ${order?.id}:`, err?.message || err);
+    return order;
+  }
+}
+
+async function reconcileRecentPendingOrders<
+  T extends {
+    id: string;
+    orderNumber: string;
+    customerEmail: string;
+    paymentMethod?: string | null;
+    paymentStatus?: string | null;
+    status?: string | null;
+    fulfillmentStatus?: string | null;
+  },
+>(orders: T[]): Promise<T[]> {
+  const pendingToCheck = orders.filter((o) => needsBackendPaymentSync(o)).slice(0, 5);
+  if (pendingToCheck.length === 0) {
+    return orders;
+  }
+  const reconciled = await Promise.all(pendingToCheck.map((o) => syncPendingOrderWithBackend(o)));
+  const reconciledById = new Map(reconciled.map((o) => [o.id, o]));
+  return orders.map((o) => reconciledById.get(o.id) ?? o);
+}
+
 export async function validateCartStock(items: { productId: string; quantity: number; variantId?: string; variant?: string; name?: string }[]) {
   try {
     const subdomain = await getServerSubdomain();
@@ -781,7 +889,8 @@ export async function getOrderById(orderId: string, storeId?: string) {
       where: whereClause,
       include: { items: true },
     });
-    return { success: true, data: order };
+    const syncedOrder = order ? await syncPendingOrderWithBackend(order) : order;
+    return { success: true, data: syncedOrder };
   } catch (error: any) {
     return { success: false, message: error.message };
   }
@@ -927,7 +1036,8 @@ export async function getOrdersByPhone(phone: string, userId?: string, storeId?:
       }
     }
 
-    return { success: true, data: orders };
+    const syncedOrders = await reconcileRecentPendingOrders(orders);
+    return { success: true, data: syncedOrders };
   } catch (error: any) {
     console.error('[getOrdersByPhone] Error:', error);
     return { success: false, message: error.message };
@@ -963,7 +1073,8 @@ export async function getOrdersByUser(userId: string, phone?: string, storeId?: 
       orderBy: { createdAt: 'desc' },
       include: { items: true },
     });
-    return { success: true, data: orders };
+    const syncedOrders = await reconcileRecentPendingOrders(orders);
+    return { success: true, data: syncedOrders };
   } catch (error: any) {
     return { success: false, message: error.message };
   }

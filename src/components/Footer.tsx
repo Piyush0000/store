@@ -177,9 +177,7 @@ export default function Footer({
   storeSubdomain,
 }: FooterProps) {
   const pathname = usePathname();
-  if (pathname?.startsWith("/checkout")) {
-    return null;
-  }
+  const isCheckout = pathname?.startsWith("/checkout");
 
   const [footerCustomization, setFooterCustomization] = useState(initialCustomization || {});
   useEffect(() => { if (initialCustomization) setFooterCustomization(initialCustomization); }, [initialCustomization]);
@@ -309,6 +307,7 @@ export default function Footer({
   const hasFetched = useRef(false);
 
   useEffect(() => {
+    if (isCheckout) return;
     fetchPages(storeSubdomain)
       .then((pages) => {
         const updatedLinks = quickLinks.map((ql) => {
@@ -556,6 +555,9 @@ export default function Footer({
   const currentVariant = currentSettings.footerVariant || footerVariant;
   const footerLogo = resolveMediaUrl(currentSettings.footerBanner ?? footerCustomization?.footerBanner ?? logoUrl);
   useEffect(() => setLogoError(false), [footerLogo]);
+  if (isCheckout) {
+    return null;
+  }
   if (FOOTER_DESIGNS.includes(currentVariant)) {
     return <FooterDesign customization={{ ...footerCustomization, footerContent: { ...currentSettings, backgroundColor: currentSettings.backgroundColor || "#0a0a0a", textColor: currentSettings.textColor || getContrastColor(currentSettings.backgroundColor || "#0a0a0a") } }} storeName={storeName} defaultLogo={logoUrl} links={links} />;
   }
