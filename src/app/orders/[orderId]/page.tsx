@@ -163,18 +163,23 @@ export default function OrderDetailPage() {
   };
 
   const getStatusInfo = (status: string, fulfillmentStatus?: string) => {
+    const s = status?.toLowerCase() || '';
+    if (s === 'cancelled' || s === 'failed') {
+      return { label: 'Cancelled', icon: XCircle, className: 'cancelled' };
+    }
+    if (s === 'refunded') {
+      return { label: 'Refunded', icon: XCircle, className: 'refunded' };
+    }
+
     const f = fulfillmentStatus?.toLowerCase() || '';
     if (f === 'delivered') return { label: 'Delivered', icon: Package, className: 'delivered' };
     if (f === 'shipped') return { label: 'Shipped', icon: Truck, className: 'shipped' };
 
-    const s = status?.toLowerCase() || '';
     const statusMap: Record<string, { label: string; icon: any; className: string }> = {
       pending: { label: 'Order Placed', icon: Clock, className: 'pending' },
       confirmed: { label: 'Confirmed', icon: CheckCircle2, className: 'confirmed' },
       shipped: { label: 'Shipped', icon: Truck, className: 'shipped' },
       delivered: { label: 'Delivered', icon: Package, className: 'delivered' },
-      cancelled: { label: 'Cancelled', icon: XCircle, className: 'cancelled' },
-      refunded: { label: 'Refunded', icon: XCircle, className: 'refunded' },
     };
     return statusMap[s] || { label: status, icon: Clock, className: 'pending' };
   };

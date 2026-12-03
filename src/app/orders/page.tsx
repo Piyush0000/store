@@ -317,11 +317,18 @@ export default function OrdersPage() {
   };
 
   const getStatusInfo = (status: string, fulfillmentStatus?: string) => {
+    const s = (status || '').toUpperCase();
+    if (s === 'CANCELLED' || s === 'FAILED') {
+      return { className: 'error', label: 'Cancelled' };
+    }
+    if (s === 'REFUNDED') {
+      return { className: 'error', label: 'Refunded' };
+    }
+
     const f = (fulfillmentStatus || '').toUpperCase();
     if (f === 'DELIVERED') return { className: 'success', label: 'Delivered' };
     if (f === 'SHIPPED') return { className: 'info', label: 'Shipped' };
 
-    const s = (status || '').toUpperCase();
     switch (s) {
       case 'DELIVERED':
         return { className: 'success', label: 'Delivered' };
@@ -330,9 +337,6 @@ export default function OrdersPage() {
       case 'SHIPPED':
       case 'IN_TRANSIT':
         return { className: 'info', label: 'Shipped' };
-      case 'CANCELLED':
-      case 'FAILED':
-        return { className: 'error', label: 'Cancelled' };
       case 'PROCESSING':
       case 'PACKED':
         return { className: 'pending', label: 'Processing' };
