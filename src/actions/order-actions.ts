@@ -156,42 +156,112 @@ function getApiBase(): string {
   return apiBase.replace(/\/+$/, '');
 }
 
-function needsBackendPaymentSync(order: {
+type SyncableOrder = {
+  id: string;
+  orderNumber: string;
+  customerEmail: string;
+  shippingAddress?: any;
+  paymentMethod?: string | null;
+  paymentStatus?: string | null;
+  status?: string | null;
+  fulfillmentStatus?: string | null;
+};
+
+const TERMINAL_LOCAL_STATUSES = new Set(['CANCELLED', 'REFUNDED', 'FAILED', 'DELIVERED']);
+
+function needsBackendOrderSync(order: {
   paymentMethod?: string | null;
   paymentStatus?: string | null;
   status?: string | null;
   orderNumber?: string | null;
   customerEmail?: string | null;
+  shippingAddress?: any;
 }): boolean {
-  const method = String(order.paymentMethod || '').toUpperCase();
   const localPaymentStatus = String(order.paymentStatus || '').toUpperCase();
   const localStatus = String(order.status || '').toUpperCase();
-  return (
-    method !== 'COD' &&
-    localPaymentStatus === 'PENDING' &&
-    localStatus !== 'CANCELLED' &&
-    Boolean(order.orderNumber && order.customerEmail)
-  );
+  const hasOwnerIdentity = Boolean(order.customerEmail || order.shippingAddress?.phone);
+  if (!order.orderNumber || !hasOwnerIdentity) {
+    return false;
+  }
+  const method = String(order.paymentMethod || '').toUpperCase();
+  const pendingOnline = method !== 'COD' && localPaymentStatus === 'PENDING' && localStatus !== 'CANCELLED';
+  const nonTerminalOrder = !TERMINAL_LOCAL_STATUSES.has(localStatus);
+  return pendingOnline || nonTerminalOrder;
+}
+
+async function applyRemoteOrderState<T extends SyncableOrder>(
+  order: T,
+  remoteOrder: {
+    status?: string | null;
+    paymentStatus?: string | null;
+    fulfillmentStatus?: string | null;
+  } | null | undefined,
+): Promise<T> {
+  if (!remoteOrder) return order;
+
+  const localStatus = String(order.status || '').toUpperCase();
+  const localPayment = String(order.paymentStatus || '').toUpperCase();
+  const localFulfillment = String(order.fulfillmentStatus || 'UNFULFILLED').toUpperCase();
+
+  const remoteStatus = String(remoteOrder.status || '').toUpperCase();
+  const remotePayment = String(remoteOrder.paymentStatus || '').toUpperCase();
+  const remoteFulfillment = remoteOrder.fulfillmentStatus ? String(remoteOrder.fulfillmentStatus).toUpperCase() : localFulfillment;
+
+  let nextStatus = localStatus || 'PENDING';
+  let nextPayment = localPayment || 'PENDING';
+  const nextFulfillment = remoteFulfillment || localFulfillment || 'UNFULFILLED';
+
+  if (remoteStatus === 'CANCELLED' || remotePayment === 'REFUNDED') {
+    nextStatus = remoteStatus === 'CANCELLED' ? 'CANCELLED' : (localStatus === 'CANCELLED' ? 'CANCELLED' : remoteStatus || 'CANCELLED');
+    if (remotePayment === 'REFUNDED' || remotePayment === 'PAID' || remotePayment === 'FAILED') {
+      nextPayment = remotePayment;
+    } else if (localPayment === 'PENDING') {
+      nextPayment = 'FAILED';
+    }
+  } else if (localStatus === 'CANCELLED') {
+    // Do not un-cancel a locally cancelled attempt back to PENDING/CONFIRMED; only record if gateway actually captured payment.
+    if (remotePayment === 'PAID' && localPayment !== 'PAID') {
+      nextPayment = 'PAID';
+    }
+  } else {
+    if (remotePayment === 'PAID' || remotePayment === 'REFUNDED' || remotePayment === 'FAILED') {
+      nextPayment = remotePayment;
+    }
+    if (remoteStatus && remoteStatus !== 'PENDING') {
+      nextStatus = remoteStatus;
+    } else if (nextPayment === 'PAID' && nextStatus === 'PENDING') {
+      nextStatus = 'CONFIRMED';
+    }
+  }
+
+  if (
+    nextStatus === localStatus &&
+    nextPayment === localPayment &&
+    nextFulfillment === localFulfillment
+  ) {
+    return order;
+  }
+
+  const updated = await prisma.order.update({
+    where: { id: order.id },
+    data: {
+      status: nextStatus,
+      paymentStatus: nextPayment,
+      fulfillmentStatus: nextFulfillment,
+    },
+    include: { items: true },
+  });
+
+  return updated as unknown as T;
 }
 
 /**
- * Reconciles a locally-PENDING online order with Orbit backend's authoritative order record.
- * Handles cases where a payment gateway webhook confirmed the order on Orbit after the
- * customer's mobile/in-app browser dropped the client-side redirect callback.
+ * Reconciles a single storefront order with Orbit backend's authoritative state
+ * (payment confirmation, merchant/customer cancellations, refunds, and fulfillment progress).
  */
-async function syncPendingOrderWithBackend<
-  T extends {
-    id: string;
-    orderNumber: string;
-    customerEmail: string;
-    paymentMethod?: string | null;
-    paymentStatus?: string | null;
-    status?: string | null;
-    fulfillmentStatus?: string | null;
-  },
->(order: T): Promise<T> {
+async function syncPendingOrderWithBackend<T extends SyncableOrder>(order: T): Promise<T> {
   try {
-    if (!needsBackendPaymentSync(order)) {
+    if (!needsBackendOrderSync(order)) {
       return order;
     }
 
@@ -203,6 +273,7 @@ async function syncPendingOrderWithBackend<
       body: JSON.stringify({
         orderNumber: order.orderNumber,
         email: order.customerEmail,
+        phone: (order.shippingAddress as any)?.phone || '',
       }),
       cache: 'no-store',
       signal: typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(3000) : undefined,
@@ -213,53 +284,58 @@ async function syncPendingOrderWithBackend<
     }
 
     const payload = await response.json().catch(() => null);
-    const remoteOrder = payload?.order;
-    if (!remoteOrder) {
-      return order;
-    }
-
-    const remotePaymentStatus = String(remoteOrder.paymentStatus || '').toUpperCase();
-    if (remotePaymentStatus !== 'PAID') {
-      return order;
-    }
-
-    const remoteStatus = String(remoteOrder.status || '').toUpperCase();
-    const nextStatus = remoteStatus && remoteStatus !== 'PENDING' ? remoteStatus : 'CONFIRMED';
-    const nextFulfillment = remoteOrder.fulfillmentStatus || order.fulfillmentStatus || 'UNFULFILLED';
-
-    const updated = await prisma.order.update({
-      where: { id: order.id },
-      data: {
-        paymentStatus: 'PAID',
-        status: nextStatus,
-        fulfillmentStatus: nextFulfillment,
-      },
-      include: { items: true },
-    });
-
-    return updated as unknown as T;
+    return await applyRemoteOrderState(order, payload?.order);
   } catch (err: any) {
     console.warn(`[syncPendingOrderWithBackend] Non-blocking sync warning for ${order?.id}:`, err?.message || err);
     return order;
   }
 }
 
-async function reconcileRecentPendingOrders<
-  T extends {
-    id: string;
-    orderNumber: string;
-    customerEmail: string;
-    paymentMethod?: string | null;
-    paymentStatus?: string | null;
-    status?: string | null;
-    fulfillmentStatus?: string | null;
-  },
->(orders: T[]): Promise<T[]> {
-  const pendingToCheck = orders.filter((o) => needsBackendPaymentSync(o)).slice(0, 5);
-  if (pendingToCheck.length === 0) {
+async function reconcileRecentPendingOrders<T extends SyncableOrder>(orders: T[]): Promise<T[]> {
+  const candidates = orders.filter((o) => needsBackendOrderSync(o)).slice(0, 15);
+  if (candidates.length === 0) {
     return orders;
   }
-  const reconciled = await Promise.all(pendingToCheck.map((o) => syncPendingOrderWithBackend(o)));
+
+  try {
+    const apiBase = getApiBase();
+    const ordersBaseUrl = apiBase.replace('/storefront/public', '/orders');
+    const batchRes = await fetch(`${ordersBaseUrl}/lookup-batch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        orders: candidates.map((o) => ({
+          orderNumber: o.orderNumber,
+          email: o.customerEmail,
+          phone: (o.shippingAddress as any)?.phone || '',
+        })),
+      }),
+      cache: 'no-store',
+      signal: typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(3500) : undefined,
+    });
+
+    if (batchRes.ok) {
+      const payload = await batchRes.json().catch(() => null);
+      const remoteList = Array.isArray(payload?.orders) ? payload.orders : [];
+      const remoteByNumber = new Map<string, any>(
+        remoteList.map((r: any) => [String(r.orderNumber), r]),
+      );
+      const updated = await Promise.all(
+        candidates.map((o) => applyRemoteOrderState(o, remoteByNumber.get(o.orderNumber))),
+      );
+      const byId = new Map(updated.map((o) => [o.id, o]));
+      return orders.map((o) => byId.get(o.id) ?? o);
+    }
+
+    // Backwards-compatible fallback when backend hasn't deployed /lookup-batch yet
+    if (batchRes.status !== 404 && batchRes.status !== 405) {
+      return orders;
+    }
+  } catch (err: any) {
+    console.warn('[reconcileRecentPendingOrders] Batch lookup fallback warning:', err?.message || err);
+  }
+
+  const reconciled = await Promise.all(candidates.slice(0, 5).map((o) => syncPendingOrderWithBackend(o)));
   const reconciledById = new Map(reconciled.map((o) => [o.id, o]));
   return orders.map((o) => reconciledById.get(o.id) ?? o);
 }
