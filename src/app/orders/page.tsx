@@ -116,6 +116,34 @@ export default function OrdersPage() {
     fetchSessionAndOrders();
   }, []);
 
+  const hasPendingOnlineOrder = orders.some(
+    (o) => o.paymentMethod !== 'COD' && String(o.paymentStatus || '').toUpperCase() === 'PENDING',
+  );
+
+  useEffect(() => {
+    if (!isAuthenticated || !phone || !hasPendingOnlineOrder) return;
+
+    let inFlight = false;
+    const handleVisibilityChange = async () => {
+      if (document.visibilityState !== 'visible' || inFlight) return;
+      inFlight = true;
+      try {
+        const userResult = await getUserByPhone(phone);
+        const ordersResult = await getOrdersByPhone(phone, userResult?.data?.id);
+        if (ordersResult.success && ordersResult.data) {
+          setOrders((ordersResult.data as any) || []);
+        }
+      } catch (err) {
+        console.warn('[OrdersPage] Failed to refresh pending orders on tab return:', err);
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, [isAuthenticated, phone, hasPendingOnlineOrder]);
+
   // Countdown timer for OTP resend
   useEffect(() => {
     if (resendTimer <= 0) return;

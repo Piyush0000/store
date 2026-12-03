@@ -27,6 +27,9 @@ interface Order {
   paymentMethod: string;
   total: number;
   subtotal: number;
+  tax?: number;
+  shipping?: number;
+  freeShipping?: boolean;
   discountAmount?: number;
   couponCode?: string;
   createdAt: string;
@@ -98,6 +101,39 @@ export default function OrderDetailPage() {
 
     fetchOrder();
   }, [orderId]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !orderId || !order) return;
+    if (order.paymentMethod === 'COD' || String(order.paymentStatus || '').toUpperCase() !== 'PENDING') {
+      return;
+    }
+
+    let inFlight = false;
+    const handleVisibilityChange = async () => {
+      if (document.visibilityState !== 'visible' || inFlight) return;
+      inFlight = true;
+      try {
+        const res = await getOrderById(orderId);
+        if (res.success && res.data) {
+          const updated = res.data as unknown as Order;
+          if (
+            updated.paymentStatus !== order.paymentStatus ||
+            updated.status !== order.status ||
+            updated.fulfillmentStatus !== order.fulfillmentStatus
+          ) {
+            setOrder(updated);
+          }
+        }
+      } catch (err) {
+        console.warn('[OrderDetailPage] Failed to refresh pending order on tab return:', err);
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, [isAuthenticated, orderId, order?.paymentMethod, order?.paymentStatus, order?.status, order?.fulfillmentStatus]);
 
   const formatDate = (dateStr: string) => {
     const date = new Date(dateStr);
@@ -255,7 +291,7 @@ export default function OrderDetailPage() {
           <div className="order-detail__summary-rows">
             <div className="order-detail__summary-row">
               <span>Subtotal</span>
-              <span>₹{Number(order.subtotal || order.total).toLocaleString('en-IN')}</span>
+              <span>₹{Number(order.subtotal ?? order.total).toLocaleString('en-IN')}</span>
             </div>
             {(order.discountAmount ?? 0) > 0 && (
               <div className="order-detail__summary-row order-detail__summary-row--discount">
@@ -265,8 +301,18 @@ export default function OrderDetailPage() {
             )}
             <div className="order-detail__summary-row">
               <span>Shipping</span>
-              <span>FREE</span>
+              <span>
+                {Number(order.shipping || 0) > 0
+                  ? `₹${Number(order.shipping).toLocaleString('en-IN')}`
+                  : 'FREE'}
+              </span>
             </div>
+            {Number(order.tax || 0) > 0 && (
+              <div className="order-detail__summary-row">
+                <span>Tax</span>
+                <span>₹{Number(order.tax).toLocaleString('en-IN')}</span>
+              </div>
+            )}
             <div className="order-detail__summary-divider" />
             <div className="order-detail__summary-row order-detail__summary-row--total">
               <span>Total</span>

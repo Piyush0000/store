@@ -29,6 +29,7 @@ import {
   createOrder,
   createCodOrder,
   cancelPendingOrder,
+  getOrderById,
 } from "@/actions/order-actions";
 import { initializeCartSession, completeCartSession } from "@/actions/cart-actions";
 import {
@@ -210,12 +211,95 @@ export default function CheckoutPage() {
   const [payUData, setPayUData] = useState<any>(null);
   const launchAttemptedRef = useRef(false);
   const isSubmittingRef = useRef(false);
+  const paymentCompletedRef = useRef(false);
+  const isRecoveringPendingRef = useRef(false);
   const pendingOnlineOrderRef = useRef<{
     orderId: string;
     orderNumber: string;
   } | null>(null);
 
+  const recoverPaidPendingOrder = useCallback(async (pendingId: string) => {
+    if (!pendingId || paymentCompletedRef.current || isRecoveringPendingRef.current || isSubmittingRef.current) {
+      return;
+    }
+    isRecoveringPendingRef.current = true;
+    try {
+      const res = await getOrderById(pendingId);
+      const paidOrder = res?.data as any;
+      if (!res?.success || !paidOrder) return;
+      if (String(paidOrder.paymentStatus || "").toUpperCase() !== "PAID") return;
+      if (paymentCompletedRef.current) return;
+
+      paymentCompletedRef.current = true;
+      const partial = paidOrder.paymentMethod === "PARTIAL"
+        ? paidOrder.shippingAddress?.partialPayment
+        : undefined;
+      const capturedItems = cartItems.length > 0
+        ? [...cartItems]
+        : (paidOrder.items || []).map((it: any) => ({
+            id: it.productId || it.id,
+            name: it.name,
+            quantity: it.quantity,
+            price: Number(it.price),
+            image: it.variantInfo?.image,
+            variant: it.variantInfo?.variant,
+            variantId: it.variantInfo?.variantId,
+          }));
+
+      setOrderId(paidOrder.id);
+      setOrderSummary({
+        items: capturedItems,
+        subtotal: Number(paidOrder.subtotal ?? paidOrder.total ?? 0),
+        paymentMethod: paidOrder.paymentMethod || "ONLINE",
+        discountAmount: Number(paidOrder.discountAmount || 0),
+        couponCode: paidOrder.couponCode || null,
+        shippingFee: paidOrder.shipping ? Number(paidOrder.shipping) : 0,
+        shippingLabel: shippingConfig.shippingLabel,
+        total: Number(paidOrder.total ?? 0),
+        prepaidAmount: partial?.prepaidAmount,
+        codDue: partial?.codDue,
+      });
+      pendingOnlineOrderRef.current = null;
+      try {
+        sessionStorage.removeItem("active_pending_online_order");
+      } catch {}
+      clearCart();
+
+      const activeCartId = cartSessionId || (typeof window !== "undefined"
+        ? sessionStorage.getItem("active_cart_id")
+        : null);
+      if (activeCartId) {
+        completeCartSession(activeCartId).catch(console.error);
+        sessionStorage.removeItem("active_cart_id");
+      }
+
+      try {
+        track("Purchase", {
+          content_ids: capturedItems.map((item: any) => item.id),
+          value: Number(paidOrder.total ?? 0),
+          currency: "INR",
+          transaction_id: paidOrder.id,
+          payment_method: paidOrder.paymentMethod || "ONLINE",
+        });
+      } catch (analyticsError) {
+        console.warn("[Analytics] Failed to track recovered Purchase:", analyticsError);
+      }
+
+      setError(null);
+      setIsLoading(false);
+      setStep("success");
+    } catch (err) {
+      console.warn("[Checkout] Pending order recovery check failed:", err);
+    } finally {
+      isRecoveringPendingRef.current = false;
+    }
+  }, [cartItems, cartSessionId, clearCart, shippingConfig.shippingLabel, track]);
+
+  const hasCheckedMountRecoveryRef = useRef(false);
+
   useEffect(() => {
+    if (hasCheckedMountRecoveryRef.current) return;
+    hasCheckedMountRecoveryRef.current = true;
     try {
       const stored = sessionStorage.getItem("active_pending_online_order");
       if (stored) {
@@ -223,10 +307,35 @@ export default function CheckoutPage() {
         if (parsed?.orderId && parsed?.orderNumber) {
           pendingOnlineOrderRef.current = parsed;
           setPendingOrderId(parsed.orderId);
+          recoverPaidPendingOrder(parsed.orderId);
         }
       }
     } catch {}
-  }, []);
+  }, [recoverPaidPendingOrder]);
+
+  useEffect(() => {
+    if (step === "success") return;
+    let returnTimer: number | null = null;
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== "visible") return;
+      const pendingId = pendingOnlineOrderRef.current?.orderId;
+      if (!pendingId || paymentCompletedRef.current) return;
+      if (returnTimer) window.clearTimeout(returnTimer);
+      // Allow gateway modal callbacks (Razorpay/Cashfree) first chance to complete normally
+      returnTimer = window.setTimeout(() => {
+        if (!paymentCompletedRef.current && !isSubmittingRef.current && pendingOnlineOrderRef.current?.orderId) {
+          recoverPaidPendingOrder(pendingOnlineOrderRef.current.orderId);
+        }
+      }, 1500);
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      if (returnTimer) window.clearTimeout(returnTimer);
+    };
+  }, [step, recoverPaidPendingOrder]);
 
   const [orderSummary, setOrderSummary] = useState<{
     items: typeof cartItems;
@@ -1219,6 +1328,7 @@ export default function CheckoutPage() {
   const handleCreateCodOrder = useCallback(async (): Promise<boolean> => {
     if (isSubmittingRef.current) return false;
     isSubmittingRef.current = true;
+    paymentCompletedRef.current = false;
     setIsLoading(true);
     setError(null);
 
@@ -1448,6 +1558,8 @@ export default function CheckoutPage() {
     capturedDiscount: number,
     partial?: { prepaidAmount: number; codDue: number } | null,
   ) => {
+    if (paymentCompletedRef.current) return;
+    paymentCompletedRef.current = true;
     const capturedItems = [...cartItems];
     const capturedShippingFee = effectiveShippingFee;
     const capturedTotal = Boolean(partial)
@@ -1501,6 +1613,7 @@ export default function CheckoutPage() {
   ): Promise<boolean> => {
     if (isSubmittingRef.current) return false;
     isSubmittingRef.current = true;
+    paymentCompletedRef.current = false;
     setIsLoading(true);
     setError(null);
 
