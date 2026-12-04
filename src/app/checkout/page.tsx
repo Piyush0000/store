@@ -21,6 +21,9 @@ import {
   Award,
 } from "lucide-react";
 import { useCart } from "@/components/CartProvider";
+import UpsellRecommendations from "@/components/UpsellRecommendations";
+import { useUpsellQuote } from "@/components/useUpsellQuote";
+import { sameCartLine } from "@/lib/cart-line-identity";
 import { useAnalytics } from "@/components/AnalyticsProvider";
 import { sendOtp, sendOtpWhatsApp, verifyOtp, createSession, validateSession } from "@/actions/otp-actions";
 import { getUserByPhone, createOrUpdateUser } from "@/actions/user-actions";
@@ -94,6 +97,8 @@ export default function CheckoutPage() {
   const [buyNowChecked, setBuyNowChecked] = useState(false);
 
   const cartItems = buyNowItems || contextCartItems;
+  const { hasUpsell, isLoading: upsellQuoteLoading, quote: upsellQuote } = useUpsellQuote(cartItems);
+  const upsellDiscount = upsellQuote?.discountAmount || 0;
   const cartTotal = buyNowItems ? buyNowItems.reduce((acc, item) => acc + item.price * item.quantity, 0) : contextCartTotal;
   
   const clearCart = useCallback(() => {
@@ -451,6 +456,7 @@ export default function CheckoutPage() {
           quantity: item.quantity,
           image: item.images?.[0] || "",
           variantId: item.variantId,
+          isUpsell: item.isUpsell === true,
           variant: item.variants
             ? Object.entries(item.variants)
               .map(([k, v]) => `${k}: ${v}`)
@@ -470,13 +476,13 @@ export default function CheckoutPage() {
       (sum, item) => sum + Number(item.price) * item.quantity,
       0,
     );
-    const coupon = Math.min(lineTotal, Math.max(0, discountAmount));
+    const coupon = Math.min(lineTotal, Math.max(0, discountAmount + upsellDiscount));
     return splitPartialPayment(
       partialConfig,
       lineTotal + effectiveShippingFee - coupon,
       codFee,
     );
-  }, [partialConfig, buildOrderItems, discountAmount, effectiveShippingFee, codFee]);
+  }, [partialConfig, buildOrderItems, discountAmount, upsellDiscount, effectiveShippingFee, codFee]);
   const partialAvailable = Boolean(partialSplit && onlineEnabled);
 
   const partialDiscountAmount = (paymentUi === "partial" || paymentMethod === "PARTIAL") && partialSplit
@@ -486,7 +492,7 @@ export default function CheckoutPage() {
     ? Math.round(displaySubtotal * (onlineDiscountPercent / 100))
     : 0;
   
-  const displayDiscountTotal = discountAmount + bundleDiscountTotal + onlineDiscountAmount + partialDiscountAmount;
+  const displayDiscountTotal = discountAmount + bundleDiscountTotal + onlineDiscountAmount + partialDiscountAmount + (upsellQuote?.discountAmount || 0);
 
   const handleApplyCouponResult = useCallback((result: any) => {
     if (!result.success) {
@@ -1392,11 +1398,16 @@ export default function CheckoutPage() {
     }
 
     try {
+      if (hasUpsell && !upsellQuote) {
+        setError("Unable to verify the recommended item offer. Please remove the item or refresh and try again.");
+        return false;
+      }
+
       const { orderItems, totalBundleDiscount, totalRegularSubtotal } =
         buildOrderItems();
 
-      // COD orders only receive discounts from explicit applied coupons or bundles, never online payment discounts
-      const overallDiscount = (appliedCoupon ? (discountAmount || 0) : 0) + totalBundleDiscount;
+      // COD orders only receive discounts from explicit applied coupons, bundles, or verified upsell offers.
+      const overallDiscount = (appliedCoupon ? (discountAmount || 0) : 0) + totalBundleDiscount + upsellDiscount;
 
       if (process.env.NODE_ENV === "development") {
         console.log("[Checkout] Creating COD order:", {
@@ -1428,11 +1439,13 @@ export default function CheckoutPage() {
       const result = await createCodOrder({
         userId: uid || userId || `temp_${phone}`,
         items: orderItems,
-        totalAmount:
+        totalAmount: Math.max(
+          0,
           totalRegularSubtotal +
-          codFee +
-          effectiveShippingFee -
-          overallDiscount,
+            codFee +
+            effectiveShippingFee -
+            overallDiscount,
+        ),
         firstName: customerFirstName,
         lastName: customerLastName,
         email: customerEmail,
@@ -1465,11 +1478,13 @@ export default function CheckoutPage() {
         const capturedDiscount = overallDiscount;
         const capturedCouponCode = appliedCoupon?.code || null;
         const capturedShippingFee = effectiveShippingFee;
-        const capturedTotal =
+        const capturedTotal = Math.max(
+          0,
           totalRegularSubtotal +
-          codFee +
-          effectiveShippingFee -
-          overallDiscount;
+            codFee +
+            effectiveShippingFee -
+            overallDiscount,
+        );
 
         setOrderId(result.orderId);
         setOrderSummary({
@@ -1537,6 +1552,9 @@ export default function CheckoutPage() {
     subtotal,
     buildOrderItems,
     discountAmount,
+    upsellDiscount,
+    hasUpsell,
+    upsellQuote,
     phone,
     codFee,
     effectiveShippingFee,
@@ -1668,6 +1686,10 @@ export default function CheckoutPage() {
         throw new Error("Failed to create user");
       }
 
+      if (hasUpsell && !upsellQuote) {
+        throw new Error("Unable to verify the recommended item offer. Please remove the item or refresh and try again.");
+      }
+
       const { orderItems, totalBundleDiscount, totalRegularSubtotal } =
         buildOrderItems();
 
@@ -1679,12 +1701,13 @@ export default function CheckoutPage() {
         (sum, item) => sum + Number(item.price) * item.quantity,
         0,
       );
+      const preGatewayDiscount = discountAmount + upsellDiscount;
       const gatewayDiscount = isPartial
         ? (partialSplit?.discountAmount || 0)
         : Math.round(totalRegularSubtotal * (onlineDiscountPercent / 100));
       const overallDiscount = isPartial
-        ? discountAmount + gatewayDiscount
-        : discountAmount + totalBundleDiscount + gatewayDiscount;
+        ? preGatewayDiscount + gatewayDiscount
+        : preGatewayDiscount + totalBundleDiscount + gatewayDiscount;
       const payableTotal = isPartial && partialSplit
         ? partialSplit.total
         : Math.max(0, totalRegularSubtotal + effectiveShippingFee - overallDiscount);
@@ -1711,6 +1734,7 @@ export default function CheckoutPage() {
         payuTxnId: gateway === "PAYU" ? txnId : undefined,
         couponCode: appliedCoupon?.code || undefined,
         discountAmount: overallDiscount || undefined,
+        preGatewayDiscountAmount: isPartial ? preGatewayDiscount : undefined,
         existingOrderId: existingPending?.orderId || undefined,
         orderNumber: existingPending?.orderNumber || ordId,
       });
@@ -1847,6 +1871,9 @@ export default function CheckoutPage() {
     subtotal,
     buildOrderItems,
     discountAmount,
+    upsellDiscount,
+    hasUpsell,
+    upsellQuote,
     onlineDiscountPercent,
     effectiveShippingFee,
     customerFirstName,
@@ -2523,6 +2550,38 @@ export default function CheckoutPage() {
               )}
               </div>
 
+              <UpsellRecommendations
+                placement="checkout"
+                variant="checkout"
+                cartItems={cartItems}
+                quote={upsellQuote}
+                quoteLoading={upsellQuoteLoading}
+                onAdd={(item, quantity, variants) => {
+                  if (buyNowItems) {
+                    setBuyNowItems((prev) => {
+                      const list = prev || [];
+                      const existing = list.find((line) =>
+                        sameCartLine(line, item.id, variants || {}, item.variantId, Boolean(item.isUpsell)),
+                      );
+                      if (existing) {
+                        return list.map((line) =>
+                          sameCartLine(line, item.id, variants || {}, item.variantId, Boolean(item.isUpsell))
+                            ? { ...line, quantity: line.quantity + quantity }
+                            : line,
+                        );
+                      }
+                      return [...list, { ...item, quantity, variants }];
+                    });
+                  } else {
+                    addToCart(item, quantity, variants, { openDrawer: false });
+                  }
+                }}
+              />
+              {hasUpsell && !upsellQuoteLoading && !upsellQuote && (
+                <p className="checkout__error" role="status">
+                  Unable to verify the recommended item offer. Remove the item or refresh and try again.
+                </p>
+              )}
               {error && (
                 <span className="checkout__error" style={{ display: "block" }}>{error}</span>
               )}
@@ -2536,7 +2595,7 @@ export default function CheckoutPage() {
                 <h3>Product Summary</h3>
                 <div className="checkout__product-summary-list">
                   {cartItems.map((item) => (
-                    <div key={`${item.id}-${JSON.stringify(item.variants || {})}`} className="checkout__product-summary-item">
+                    <div key={`${item.id}-${item.variantId || JSON.stringify(item.variants || {})}-${Boolean(item.isUpsell)}`} className="checkout__product-summary-item">
                       {item.images?.[0] || item.image ? (
                         <img src={item.images?.[0] || item.image} alt={item.name} />
                       ) : (
@@ -2576,7 +2635,10 @@ export default function CheckoutPage() {
                     <span>Shipping</span>
                     <span>{effectiveShippingFee === 0 ? "FREE" : `₹${effectiveShippingFee}`}</span>
                   </div>
-                  <div className="is-total"><span>Total</span><span>₹{payableTotal.toLocaleString("en-IN")}</span></div>
+                  <div className="is-total">
+                    <span>Total</span>
+                    <span>₹{payableTotal.toLocaleString("en-IN", { minimumFractionDigits: payableTotal % 1 !== 0 ? 2 : 0, maximumFractionDigits: 2 })}</span>
+                  </div>
                 </div>
               </div>
 
@@ -2978,7 +3040,7 @@ export default function CheckoutPage() {
             <div className="checkout__summary-content">
               <div className="checkout__summary-items">
                 {(orderSummary?.items || cartItems).map((item) => (
-                  <div key={`${item.id}-${JSON.stringify(item.variants || {})}`} className="checkout__summary-item">
+                  <div key={`${item.id}-${item.variantId || JSON.stringify(item.variants || {})}-${Boolean(item.isUpsell)}`} className="checkout__summary-item">
                     <div className="checkout__summary-item-image-wrapper">
                       <img src={item.images?.[0] || 'https://via.placeholder.com/60'} alt={item.name} />
                     </div>
@@ -3059,12 +3121,15 @@ export default function CheckoutPage() {
 
               <div className="checkout__summary-rows">
                 <div className="checkout__summary-row"><span>Subtotal</span><span>₹{(orderSummary?.subtotal ?? displaySubtotal).toLocaleString('en-IN')}</span></div>
-                {(orderSummary?.discountAmount ?? displayDiscountTotal) > 0 && (
-                  <div className="checkout__summary-row checkout__summary-row--green">
-                    <span>Discount {(orderSummary?.couponCode ?? appliedCoupon?.code) && `(${(orderSummary?.couponCode ?? appliedCoupon?.code)})`}</span>
-                    <span>-₹{(orderSummary?.discountAmount ?? displayDiscountTotal).toLocaleString('en-IN')}</span>
-                  </div>
-                )}
+                {(orderSummary?.discountAmount ?? displayDiscountTotal) > 0 && (() => {
+                  const shownDiscount = orderSummary?.discountAmount ?? displayDiscountTotal;
+                  return (
+                    <div className="checkout__summary-row checkout__summary-row--green">
+                      <span>Discount {(orderSummary?.couponCode ?? appliedCoupon?.code) && `(${(orderSummary?.couponCode ?? appliedCoupon?.code)})`}</span>
+                      <span>-₹{shownDiscount.toLocaleString('en-IN', { minimumFractionDigits: shownDiscount % 1 !== 0 ? 2 : 0, maximumFractionDigits: 2 })}</span>
+                    </div>
+                  );
+                })()}
                 {(orderSummary?.paymentMethod === 'COD' || paymentMethod === 'COD' || orderSummary?.paymentMethod === 'PARTIAL' || paymentUi === 'partial') && codFee > 0 && <div className="checkout__summary-row"><span>COD Fee</span><span>₹{codFee}</span></div>}
                 {(orderSummary?.paymentMethod === 'PARTIAL' || paymentUi === 'partial') && (orderSummary?.prepaidAmount || partialSplit) && (
                   <>
@@ -3094,21 +3159,23 @@ export default function CheckoutPage() {
               <div className="checkout__summary-row checkout__summary-row--total">
                 <span>Total</span>
                 <span className="checkout__summary-total-price">
-                  ₹{(orderSummary?.total !== undefined
-                    ? orderSummary.total
-                    : Math.max(
-                        0,
-                        (orderSummary?.subtotal ?? displaySubtotal) +
-                          ((orderSummary?.paymentMethod === 'COD' ||
-                          paymentMethod === 'COD' ||
-                          orderSummary?.paymentMethod === 'PARTIAL' ||
-                          paymentMethod === 'PARTIAL')
-                            ? codFee
-                            : 0) +
-                          effectiveShippingFee -
-                          (orderSummary?.discountAmount ?? displayDiscountTotal)
-                      )
-                  ).toLocaleString('en-IN')}
+                  {(() => {
+                    const shownTotal = orderSummary?.total !== undefined
+                      ? orderSummary.total
+                      : Math.max(
+                          0,
+                          (orderSummary?.subtotal ?? displaySubtotal) +
+                            ((orderSummary?.paymentMethod === 'COD' ||
+                            paymentMethod === 'COD' ||
+                            orderSummary?.paymentMethod === 'PARTIAL' ||
+                            paymentMethod === 'PARTIAL')
+                              ? codFee
+                              : 0) +
+                            effectiveShippingFee -
+                            (orderSummary?.discountAmount ?? displayDiscountTotal)
+                        );
+                    return `₹${shownTotal.toLocaleString('en-IN', { minimumFractionDigits: shownTotal % 1 !== 0 ? 2 : 0, maximumFractionDigits: 2 })}`;
+                  })()}
                 </span>
               </div>
 
