@@ -424,12 +424,42 @@ export default function ProductClient({
     setImageLoading(true);
   }, [selectedVariant?.id, selectedImageIndex, galleryImages[0]]);
 
+  // An option value (e.g. size "M") is unavailable when no in-stock variant
+  // matches it together with the other options already picked, or when one of
+  // those other picked options (e.g. the chosen colour) is itself out of stock.
+  const isOptionValueUnavailable = (
+    key: string,
+    value: string,
+    selection: Record<string, string> = pickedOptions,
+  ) => {
+    const others = Object.entries(selection).filter(([otherKey]) => otherKey !== key);
+    const otherPickedUnavailable = others.some(([otherKey, otherValue]) => {
+      const otherVariant = getVariantForOption(otherKey, otherValue);
+      return !otherVariant || isVariantUnavailable(otherVariant);
+    });
+    if (otherPickedUnavailable) return true;
+    const matches = product.variants.filter((variant: any) => {
+      const options = parseVariantOptions(variant);
+      if (options[key] !== value) return false;
+      return others.every(
+        ([otherKey, otherValue]) => options[otherKey] === undefined || options[otherKey] === otherValue,
+      );
+    });
+    return !matches.some((variant: any) => !isVariantUnavailable(variant));
+  };
+
   const handleOptionChange = (key: string, value: string) => {
     const next = { ...pickedOptions };
     if (pickedOptions[key] === value) {
       delete next[key];
     } else {
       next[key] = value;
+    }
+    // Drop other picks (e.g. a size) that are no longer available with this choice.
+    for (const otherKey of Object.keys(next)) {
+      if (otherKey !== key && !isImageOptionType(otherKey) && isOptionValueUnavailable(otherKey, next[otherKey], next)) {
+        delete next[otherKey];
+      }
     }
     setPickedOptions(next);
 
@@ -881,16 +911,15 @@ export default function ProductClient({
                       ) : (
                         <div className="product-page__variant-options product-page__variant-options--rects">
                           {getOptionValues(key).map((value: string) => {
-                            const optionVariant = getVariantForOption(key, value);
-                            const unavailable = optionVariant
-                              ? isVariantUnavailable(optionVariant)
-                              : true;
+                            const unavailable = isOptionValueUnavailable(key, value);
                             return (
                               <button
                                 key={value}
                                 type="button"
                                 className={`product-page__variant-btn ${pickedOptions[key] === value ? "active" : ""} ${unavailable ? "is-unavailable" : ""}`}
                                 onClick={() => handleOptionChange(key, value)}
+                                disabled={unavailable}
+                                aria-disabled={unavailable}
                                 aria-pressed={pickedOptions[key] === value}
                                 title={unavailable ? `${value} is out of stock` : value}
                               >

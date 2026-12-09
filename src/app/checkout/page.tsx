@@ -47,6 +47,7 @@ import DetailsForm from "@/components/DetailsForm";
 import AddressSection from "@/components/AddressSection";
 import PaymentStep from "@/components/PaymentStep";
 import OrderSummary from "@/components/OrderSummary";
+import { normalizeMobileInput } from "@/lib/phone";
 import "./checkout.css";
 
 const indianStates = [
@@ -2342,10 +2343,9 @@ export default function CheckoutPage() {
                   autoComplete="tel-national"
                   aria-label="Mobile number"
                   value={phone.length > 5 ? `${phone.slice(0, 5)} ${phone.slice(5)}` : phone}
-                  onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                  onChange={(e) => setPhone(normalizeMobileInput(e.target.value))}
                   onKeyDown={(e) => { if (e.key === 'Enter' && !isLoading) handleIdentifySubmit(); }}
                   placeholder="98765 43210"
-                  maxLength={11}
                   className="checkout__phone-field"
                 />
               </div>

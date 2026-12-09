@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import React from "react";
+import { normalizeMobileInput } from "@/lib/phone";
 
 const IndiaFlag = () => (
   <svg width="20" height="14" viewBox="0 0 30 20" className="checkout__flag">
@@ -129,10 +130,9 @@ const OtpStep = React.memo(function OtpStep({
                 : phone
             }
             onChange={(e) =>
-              onPhoneChange(e.target.value.replace(/\D/g, "").slice(0, 10))
+              onPhoneChange(normalizeMobileInput(e.target.value))
             }
             placeholder="98765 43210"
-            maxLength={11}
             className="checkout__phone-field"
           />
         </div>
