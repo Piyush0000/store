@@ -20,18 +20,28 @@ export function isVariantActive(variant: any): boolean {
   return true;
 }
 
+// Stock may live on the variant itself or inside its options JSON.
+function variantStockValue(variant: any): unknown {
+  if (variant?.stock != null && variant.stock !== "") return variant.stock;
+  const fromOptions = variantOptions(variant).stock;
+  return fromOptions != null && fromOptions !== "" ? fromOptions : undefined;
+}
+
 export function isVariantUnavailable(variant: any): boolean {
   if (!variant) return true;
   if (!isVariantActive(variant)) return true;
-  const n = Number(variant.stock);
+  const raw = variantStockValue(variant);
+  if (raw === undefined) return false;
+  const n = Number(raw);
   return Number.isFinite(n) && n <= 0;
 }
 
 export function availableStock(product: any, variant?: any | null): number {
   if (variant != null) {
     if (isVariantUnavailable(variant)) return 0;
-    if (variant.stock != null && variant.stock !== "") {
-      const n = Number(variant.stock);
+    const raw = variantStockValue(variant);
+    if (raw !== undefined) {
+      const n = Number(raw);
       return Number.isFinite(n) ? Math.max(0, n) : 0;
     }
   }
@@ -39,7 +49,7 @@ export function availableStock(product: any, variant?: any | null): number {
   const variants = Array.isArray(product?.variants) ? product.variants : [];
   const variantStocks = variants
     .filter((item: any) => isVariantActive(item))
-    .map((item: any) => item?.stock)
+    .map((item: any) => variantStockValue(item))
     .filter((value: unknown) => value != null && value !== "")
     .map((value: unknown) => Number(value))
     .filter((n: number) => Number.isFinite(n));

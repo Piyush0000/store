@@ -499,6 +499,8 @@ export default function ProductClient({
         key={variant?.id || label}
         type="button"
         className={`product-page__variant-card ${selected ? "active" : ""} ${unavailable ? "is-unavailable" : ""}`}
+        disabled={unavailable}
+        aria-disabled={unavailable}
         onClick={onSelect}
         aria-pressed={selected}
         title={unavailable ? `${label} is out of stock` : label}

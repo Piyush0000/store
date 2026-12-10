@@ -473,8 +473,11 @@
   color: #fff;
 }
 
-.product-page__variant-btn.is-unavailable {
+.product-page__variant-btn.is-unavailable,
+.product-page__variant-btn:disabled {
   opacity: 0.42;
+  cursor: not-allowed;
+  text-decoration: line-through;
   filter: grayscale(0.35);
 }
 
