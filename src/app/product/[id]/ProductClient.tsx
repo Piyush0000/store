@@ -124,7 +124,9 @@ interface ProductClientProps {
   testimonials: TestimonialSection | null;
   reelsSection?: {
     enabled?: boolean;
-    displayType?: "carousel" | "grid" | "stories" | "pop";
+    displayType?: "carousel" | "grid" | "stories" | "pop" | "sales-page" | "ugc" | "shop-carousel";
+    heading?: string;
+    eyebrow?: string;
     reels?: Array<{
       id: string;
       title: string;
@@ -132,6 +134,12 @@ interface ProductClientProps {
       category: string;
       videoUrl: string;
       ctaLink?: string;
+      productId?: string;
+      productName?: string;
+      productPrice?: number | string;
+      productImage?: string;
+      productSlug?: string;
+      posterUrl?: string;
     }>;
   };
   subdomain?: string;
@@ -1212,9 +1220,12 @@ export default function ProductClient({
               <h2 className="product-reels__heading" style={{color:pageSettings.reelsHeadingColor}}>{pageSettings.reelsHeading || "See what is happening"}</h2>
               <ReelsSection
                 reels={reelsSection.reels}
+                products={[product, ...relatedProducts]}
                 displayType={
-                  (({carousel:"carousel",grid:"grid",stories:"stories",featured:"pop"} as Record<string,"carousel"|"grid"|"stories"|"pop">)[pageSettings.reelsLayout] || (showFloatingReel ? "pop" : reelsSection.displayType || "carousel")) as "carousel"|"grid"|"stories"|"pop"|"sales-page"|"ugc"
+                  (({carousel:"carousel",grid:"grid",stories:"stories",featured:"pop"} as Record<string,"carousel"|"grid"|"stories"|"pop">)[pageSettings.reelsLayout] || (showFloatingReel ? "pop" : reelsSection.displayType || "carousel")) as "carousel"|"grid"|"stories"|"pop"|"sales-page"|"ugc"|"shop-carousel"
                 }
+                heading={reelsSection.heading}
+                eyebrow={reelsSection.eyebrow}
               />
             </div>
           )}
