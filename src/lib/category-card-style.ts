@@ -74,14 +74,17 @@ const RGB_COLOR =
 
 // The backend validates these too, but the editor's live preview pushes raw
 // unsaved values straight into the page, so re-check before emitting CSS.
-function normalizeBorderColor(value: unknown): string {
-  if (typeof value !== "string") return DEFAULT_CATEGORY_CARD_STYLE.borderColor;
+function normalizeBorderColor(
+  value: unknown,
+  fallback = DEFAULT_CATEGORY_CARD_STYLE.borderColor,
+): string {
+  if (typeof value !== "string") return fallback;
   const color = value.trim();
-  if (!color) return DEFAULT_CATEGORY_CARD_STYLE.borderColor;
+  if (!color) return fallback;
   if (color.toLowerCase() === "transparent") return "transparent";
   if (HEX_COLOR.test(color)) return color.toLowerCase();
   if (RGB_COLOR.test(color)) return color.replace(/\s+/g, "");
-  return DEFAULT_CATEGORY_CARD_STYLE.borderColor;
+  return fallback;
 }
 
 function normalizeBorderWidth(value: unknown): number {
