@@ -110,7 +110,7 @@ export function resolveCategoryCardStyle(
     )
       ? (raw.borderStyle as CategoryCardBorderStyle)
       : DEFAULT_CATEGORY_CARD_STYLE.borderStyle,
-    ctaEnabled: raw.ctaEnabled === false || raw.ctaEnabled === "false" ? false : true,
+    ctaEnabled: raw.ctaEnabled === false || (raw.ctaEnabled as unknown) === "false" ? false : true,
     ctaText: typeof raw.ctaText === "string" && raw.ctaText.trim() ? raw.ctaText.trim().slice(0, 32) : DEFAULT_CATEGORY_CARD_STYLE.ctaText,
     ctaStyle: ["solid", "outline", "text"].includes(String(raw.ctaStyle)) ? raw.ctaStyle as CategoryCardStyle["ctaStyle"] : DEFAULT_CATEGORY_CARD_STYLE.ctaStyle,
     ctaPosition: ["bottom", "center"].includes(String(raw.ctaPosition)) ? raw.ctaPosition as CategoryCardStyle["ctaPosition"] : DEFAULT_CATEGORY_CARD_STYLE.ctaPosition,
