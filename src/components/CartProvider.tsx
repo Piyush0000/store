@@ -4,6 +4,7 @@ import { createContext, useContext, useState, useEffect, useMemo, ReactNode } fr
 import { useAnalytics } from './AnalyticsProvider';
 import { variantImages, variantSelection, type ProductWithVariants } from '@/lib/product-variants';
 import { isVideoUrl } from '@/lib/media-type';
+import { sameCartLine } from '@/lib/cart-line-identity';
 import VariantPicker from './VariantPicker';
 
 export interface CartItem {
@@ -15,6 +16,7 @@ export interface CartItem {
   images?: string[];
   variants?: Record<string, string>;
   variantId?: string;
+  isUpsell?: boolean;
   // Bundle support
   type?: 'PRODUCT' | 'BUNDLE';
   bundleId?: string;
@@ -25,9 +27,13 @@ export interface CartItem {
   regularTotal?: number;
 }
 
+export interface AddToCartOptions {
+  openDrawer?: boolean;
+}
+
 interface CartContextType {
   cartItems: CartItem[];
-  addToCart: (product: Omit<CartItem, 'quantity'>, quantity?: number, variants?: Record<string, string>) => void;
+  addToCart: (product: Omit<CartItem, 'quantity'>, quantity?: number, variants?: Record<string, string>, options?: AddToCartOptions) => void;
   openVariantPicker: (product: ProductWithVariants, initialVariantId?: string, initialQuantity?: number) => void;
   addBundleToCart: (
     bundleId: string,
@@ -37,8 +43,8 @@ interface CartContextType {
     discountAmount: number,
     discountPercentage?: number
   ) => void;
-  removeFromCart: (productId: string, variants?: Record<string, string>, variantId?: string) => void;
-  updateQuantity: (productId: string, variants?: Record<string, string>, quantity?: number, variantId?: string) => void;
+  removeFromCart: (productId: string, variants?: Record<string, string>, variantId?: string, isUpsell?: boolean) => void;
+  updateQuantity: (productId: string, variants?: Record<string, string>, quantity?: number, variantId?: string, isUpsell?: boolean) => void;
   clearCart: () => void;
   restoreCart: (items: CartItem[]) => void;
   cartTotal: number;
@@ -64,14 +70,6 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [isHydrated, setIsHydrated] = useState(false);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [variantPicker, setVariantPicker] = useState<{ product: ProductWithVariants; initialVariantId?: string; initialQuantity?: number } | null>(null);
-
-  const selectionKey = (variants: Record<string, string>) =>
-    JSON.stringify(Object.entries(variants).sort(([left], [right]) => left.localeCompare(right)));
-
-  const sameCartLine = (item: CartItem, id: string, variants: Record<string, string>, variantId?: string) =>
-    item.id === id &&
-    item.variantId === variantId &&
-    selectionKey(item.variants || {}) === selectionKey(variants);
 
   const openVariantPicker = (product: ProductWithVariants, initialVariantId?: string, initialQuantity?: number) => {
     setIsCartOpen(false);
@@ -110,15 +108,15 @@ export function CartProvider({ children }: { children: ReactNode }) {
     }
   }, [cartItems, isHydrated]);
 
-  const addToCart = (product: Omit<CartItem, 'quantity'>, quantity = 1, variants = {}) => {
+  const addToCart = (product: Omit<CartItem, 'quantity'>, quantity = 1, variants = {}, options?: AddToCartOptions) => {
     setCartItems((prev) => {
       const existing = prev.find(
-        (item) => sameCartLine(item, product.id, variants, product.variantId)
+        (item) => sameCartLine(item, product.id, variants, product.variantId, Boolean(product.isUpsell))
       );
 
       if (existing) {
         return prev.map((item) =>
-          sameCartLine(item, product.id, variants, product.variantId)
+          sameCartLine(item, product.id, variants, product.variantId, Boolean(product.isUpsell))
             ? { ...item, quantity: item.quantity + quantity }
             : item
         );
@@ -140,7 +138,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
       console.warn('[Analytics] Failed to track AddToCart:', e);
     }
 
-    setIsCartOpen(true);
+    if (options?.openDrawer !== false) {
+      setIsCartOpen(true);
+    }
   };
 
   const addBundleToCart = (
@@ -185,23 +185,23 @@ export function CartProvider({ children }: { children: ReactNode }) {
     setIsCartOpen(true);
   };
 
-  const removeFromCart = (productId: string, variants = {}, variantId?: string) => {
+  const removeFromCart = (productId: string, variants = {}, variantId?: string, isUpsell = false) => {
     setCartItems((prev) =>
       prev.filter(
-        (item) => !sameCartLine(item, productId, variants, variantId)
+        (item) => !sameCartLine(item, productId, variants, variantId, isUpsell)
       )
     );
   };
 
-  const updateQuantity = (productId: string, variants = {}, quantity?: number, variantId?: string) => {
+  const updateQuantity = (productId: string, variants = {}, quantity?: number, variantId?: string, isUpsell = false) => {
     if (quantity === undefined || quantity <= 0) {
-      removeFromCart(productId, variants, variantId);
+      removeFromCart(productId, variants, variantId, isUpsell);
       return;
     }
 
     setCartItems((prev) =>
       prev.map((item) =>
-        sameCartLine(item, productId, variants, variantId)
+        sameCartLine(item, productId, variants, variantId, isUpsell)
           ? { ...item, quantity }
           : item
       )
