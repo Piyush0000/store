@@ -564,8 +564,14 @@ export default function HomeClient({
                   loading="lazy"
                   decoding="async"
                 />
-                <div className="shop-category__overlay">
+                <div className={`shop-category__overlay shop-category__overlay--${cardStyle.ctaPosition}`}>
                   <span className="shop-category__name">{cat.name}</span>
+                  {cardStyle.ctaEnabled && cardStyle.ctaText.trim() && (
+                    <span className={`shop-category__cta shop-category__cta--${cardStyle.ctaStyle}`}>
+                      {cardStyle.ctaText.trim()}
+                      {cardStyle.ctaStyle === "text" && <span aria-hidden="true"> →</span>}
+                    </span>
+                  )}
                 </div>
               </Link>
             ))}
