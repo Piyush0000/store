@@ -27,6 +27,7 @@ interface Product {
   name: string;
   images: string[];
   price: number;
+  compareAtPrice?: number;
   category: string;
   slug?: string;
 }
@@ -57,7 +58,9 @@ interface Customization {
   categoryImages?: CategoryImagesConfig;
   reelsSection?: {
     enabled?: boolean;
-    displayType?: "carousel" | "grid" | "stories" | "pop" | "sales-page" | "ugc";
+    displayType?: "carousel" | "grid" | "stories" | "pop" | "sales-page" | "ugc" | "shop-carousel";
+    heading?: string;
+    eyebrow?: string;
     reels?: Array<{
       id: string;
       title: string;
@@ -65,6 +68,12 @@ interface Customization {
       category: string;
       videoUrl: string;
       ctaLink?: string;
+      productId?: string;
+      productName?: string;
+      productPrice?: number | string;
+      productImage?: string;
+      productSlug?: string;
+      posterUrl?: string;
     }>;
   };
   testimonialsSection?: {
@@ -526,6 +535,9 @@ export default function HomeClient({
       <ReelsSection
         reels={customizationState.reelsSection.reels}
         displayType={customizationState.reelsSection.displayType || "carousel"}
+        products={bestSellers}
+        heading={customizationState.reelsSection.heading}
+        eyebrow={customizationState.reelsSection.eyebrow}
       />
     );
   };

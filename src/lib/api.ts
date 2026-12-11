@@ -84,8 +84,23 @@ export interface Customization {
   };
   reelsSection?: {
     enabled?: boolean;
-    displayType?: "carousel" | "grid" | "stories" | "pop" | "sales-page" | "ugc";
-    reels?: Array<{ id: string; title: string; sub: string; category: string; videoUrl: string; ctaLink?: string }>;
+    displayType?: "carousel" | "grid" | "stories" | "pop" | "sales-page" | "ugc" | "shop-carousel";
+    heading?: string;
+    eyebrow?: string;
+    reels?: Array<{
+      id: string;
+      title: string;
+      sub: string;
+      category: string;
+      videoUrl: string;
+      ctaLink?: string;
+      productId?: string;
+      productName?: string;
+      productPrice?: number | string;
+      productImage?: string;
+      productSlug?: string;
+      posterUrl?: string;
+    }>;
   };
   fakeSalesPopup?: {
     enabled?: boolean;
