@@ -1,6 +1,9 @@
 /* ── Product Card ── */
 .product-card {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
   background: #fff;
   border-radius: 4px;
   overflow: hidden;
@@ -15,7 +18,7 @@
 .product-card__image-wrap {
   display: block;
   position: relative;
-  padding-bottom: 120%;
+  padding-bottom: 100%;
   overflow: hidden;
   background: #faf9f6;
 }
@@ -148,6 +151,9 @@
 }
 
 .product-card__info {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
   padding: 16px 12px;
 }
 
@@ -184,6 +190,14 @@
   margin-left: 4px;
 }
 
+.product-card__rating-value {
+  margin-left: 4px;
+  color: #29232e;
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 700;
+}
+
 .product-card__prices {
   display: flex;
   align-items: center;
@@ -205,6 +219,13 @@
   text-decoration: line-through;
 }
 
+.product-card__discount-text {
+  color: #477b55;
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 700;
+}
+
 .product-card__low-stock {
   display: inline-flex;
   margin: 8px 0 0;
@@ -219,23 +240,25 @@
 
 .product-card__add-btn {
   width: 100%;
-  margin-top: 12px;
-  padding: 10px 16px;
-  background: var(--pc-btn-bg, #1a1a1a);
-  color: var(--pc-btn-text, #fff);
+  margin-top: auto;
+  flex: 0 0 auto;
+  padding: 11px 16px;
+  background: transparent;
+  color: var(--pc-btn-bg, #33243a);
   font-family: var(--font-body);
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  border: none;
-  border-radius: 4px;
+  border: 1.5px solid var(--pc-btn-bg, #33243a);
+  border-radius: 999px;
   cursor: pointer;
   transition: background 160ms var(--ease-out), transform 160ms var(--ease-out);
 }
 
 .product-card__add-btn:hover {
-  background: var(--gold-light);
+  background: var(--pc-btn-bg, #33243a);
+  color: var(--pc-btn-text, #fff);
 }
 
 .product-card__add-btn:active {
@@ -400,6 +423,10 @@ body[data-product-card="retail"] .product-card__badge {
 
 body[data-product-card="retail"] .product-card__info {
   padding: 14px;
+}
+
+body[data-product-card="retail"] .product-card__image-wrap {
+  padding-bottom: 100%;
 }
 
 body[data-product-card="retail"] .product-card__add-btn {

@@ -273,7 +273,7 @@ export default function ProductCard({ product, priority = false }: ProductCardPr
         </Link>
 
         {rating > 0 && (
-          <div className="product-card__rating">
+          <div className="product-card__rating" aria-label={`${rating.toFixed(1)} out of 5 stars${product.reviewCount ? ` from ${product.reviewCount} reviews` : ''}`}>
             {[...Array(5)].map((_, i) => (
               <Star
                 key={i}
@@ -283,7 +283,10 @@ export default function ProductCard({ product, priority = false }: ProductCardPr
                 strokeWidth={1.5}
               />
             ))}
-            <span className="product-card__rating-count">({product.reviewCount || 0})</span>
+            <span className="product-card__rating-value">{rating.toFixed(1)}</span>
+            {Number(product.reviewCount) > 0 && (
+              <span className="product-card__rating-count">({Number(product.reviewCount).toLocaleString('en-IN')})</span>
+            )}
           </div>
         )}
 
@@ -292,6 +295,7 @@ export default function ProductCard({ product, priority = false }: ProductCardPr
           {originalPrice && (
             <span className="product-card__original-price">₹{originalPrice.toLocaleString('en-IN')}</span>
           )}
+          {discount > 0 && <span className="product-card__discount-text">{discount}% off</span>}
         </div>
         {lowStock ? <p className="product-card__low-stock">Low stock</p> : null}
 
@@ -300,7 +304,7 @@ export default function ProductCard({ product, priority = false }: ProductCardPr
           onClick={handleAddToCart}
           disabled={outOfStock}
         >
-          {outOfStock ? "OUT OF STOCK" : "ADD TO CART"}
+          {outOfStock ? "OUT OF STOCK" : "ADD TO BAG"}
         </button>
         {outOfStock ? (
           <p className="product-card__out-of-stock">This is out of stock</p>
