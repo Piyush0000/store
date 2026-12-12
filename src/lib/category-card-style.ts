@@ -35,6 +35,7 @@ export interface CategoryCardStyle {
   ctaBackground: string;
   ctaTextColor: string;
   ctaRadius: number;
+  overlayEnabled: boolean;
   overlayColor: string;
   overlayOpacity: number;
 }
@@ -56,6 +57,7 @@ export const DEFAULT_CATEGORY_CARD_STYLE: CategoryCardStyle = {
   ctaBackground: "#ffffff",
   ctaTextColor: "#171717",
   ctaRadius: 999,
+  overlayEnabled: true,
   overlayColor: "#1a0808",
   overlayOpacity: 68,
 };
@@ -120,6 +122,7 @@ export function resolveCategoryCardStyle(
     ctaBackground: normalizeBorderColor(raw.ctaBackground, DEFAULT_CATEGORY_CARD_STYLE.ctaBackground),
     ctaTextColor: normalizeBorderColor(raw.ctaTextColor, DEFAULT_CATEGORY_CARD_STYLE.ctaTextColor),
     ctaRadius: normalizeBoundedNumber(raw.ctaRadius, DEFAULT_CATEGORY_CARD_STYLE.ctaRadius, 999),
+    overlayEnabled: raw.overlayEnabled === false || (raw.overlayEnabled as unknown) === "false" ? false : true,
     overlayColor: normalizeBorderColor(raw.overlayColor, DEFAULT_CATEGORY_CARD_STYLE.overlayColor),
     overlayOpacity: normalizeBoundedNumber(raw.overlayOpacity, DEFAULT_CATEGORY_CARD_STYLE.overlayOpacity, 100),
   };
@@ -140,6 +143,6 @@ export function categoryCardStyleVars(
     "--category-cta-color": style.ctaTextColor,
     "--category-cta-radius": `${style.ctaRadius}px`,
     "--category-overlay-color": style.overlayColor,
-    "--category-overlay-opacity": `${style.overlayOpacity}%`,
+    "--category-overlay-opacity": `${style.overlayEnabled ? style.overlayOpacity : 0}%`,
   } as CSSProperties;
 }
