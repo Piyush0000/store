@@ -127,6 +127,8 @@ interface ProductClientProps {
     displayType?: "carousel" | "grid" | "stories" | "pop" | "sales-page" | "ugc" | "shop-carousel";
     heading?: string;
     eyebrow?: string;
+    textColor?: string;
+    accentColor?: string;
     reels?: Array<{
       id: string;
       title: string;
@@ -1257,6 +1259,8 @@ export default function ProductClient({
                 }
                 heading={reelsSection.heading}
                 eyebrow={reelsSection.eyebrow}
+                textColor={reelsSection.textColor}
+                accentColor={reelsSection.accentColor}
               />
             </div>
           )}
