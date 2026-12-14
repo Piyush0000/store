@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef, type CSSProperties } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { ChevronLeft, ChevronRight, Pause, Play, Video } from 'lucide-react';
 import './ReelsSection.css';
@@ -38,8 +38,6 @@ interface ReelsSectionProps {
   products?: ReelProduct[];
   heading?: string;
   eyebrow?: string;
-  textColor?: string;
-  accentColor?: string;
 }
 
 export default function ReelsSection({
@@ -48,8 +46,6 @@ export default function ReelsSection({
   products = [],
   heading,
   eyebrow,
-  textColor,
-  accentColor,
 }: ReelsSectionProps) {
   const activeReels = (reels || []).filter(
     (reel) =>
@@ -68,10 +64,6 @@ export default function ReelsSection({
   const [isPopOpen, setIsPopOpen] = useState(true);
   const [playingReelId, setPlayingReelId] = useState<string | null>(null);
   const shopTrackRef = useRef<HTMLDivElement>(null);
-  const reelStyle = {
-    ...(textColor ? { '--reels-text-color': textColor } : {}),
-    ...(accentColor ? { '--reels-accent-color': accentColor } : {}),
-  } as CSSProperties;
 
   useEffect(() => {
     const handleResize = () => setWindowWidth(window.innerWidth);
@@ -99,7 +91,7 @@ export default function ReelsSection({
 
   if (displayType === 'shop-carousel') {
     return (
-      <section id="store-reels" ref={sectionRef} className="store-reels store-reels--shop-carousel" style={reelStyle}>
+      <section id="store-reels" ref={sectionRef} className="store-reels store-reels--shop-carousel">
         <ReelsHeading eyebrow={eyebrow || 'Shop by video'} title={heading || 'Shop the look'} />
         <div className="store-reels__shop-shell">
           {activeReels.length > 3 && (
@@ -111,16 +103,14 @@ export default function ReelsSection({
           <div className="store-reels__shop-track" ref={shopTrackRef} role="region" tabIndex={0} aria-roledescription="carousel" aria-label="Shoppable product videos">
             {activeReels.map((reel, index) => {
               const product = products.find((item) => item.id === reel.productId);
-              const isProductLinked = Boolean(reel.productId || product);
-              const productName = product?.name || reel.productName || (isProductLinked ? reel.category || reel.title : '') || `Video ${index + 1}`;
-              const poster = reel.posterUrl || product?.images?.[0] || (isProductLinked ? reel.productImage : '') || '';
-              const productThumb = product?.images?.[0] || (isProductLinked ? reel.productImage : '') || '';
-              const productHref = isProductLinked && product
+              const productName = product?.name || reel.productName || reel.category || reel.title || `Video ${index + 1}`;
+              const poster = reel.posterUrl || product?.images?.[0] || reel.productImage || '';
+              const productThumb = product?.images?.[0] || reel.productImage || poster;
+              const productHref = product
                 ? `/product/${product.slug || product.id}`
-                : isProductLinked
+                : reel.productId
                   ? `/product/${reel.productSlug || reel.productId}`
-                  : reel.ctaLink || (reel.category ? `/catalogue?category=${encodeURIComponent(reel.category)}` : '');
-              const showShopLink = Boolean(isProductLinked || reel.ctaLink || reel.category);
+                  : reel.ctaLink || '/catalogue';
               const rawPrice = product?.price ?? reel.productPrice;
               const price = rawPrice == null ? null : Number(rawPrice);
               const compareAt = product?.compareAtPrice == null ? null : Number(product.compareAtPrice);
@@ -135,22 +125,17 @@ export default function ReelsSection({
                     ) : (
                       <div className="store-reels__shop-placeholder"><Video size={28} /><span>Video preview</span></div>
                     )}
-                    {isProductLinked && <Link href={productHref} className="store-reels__shop-product-overlay" aria-label={`View ${productName}`} />}
                     <button type="button" className="store-reels__shop-play" onClick={() => setPlayingReelId(isPlaying ? null : reel.id)} aria-label={`${isPlaying ? 'Pause' : 'Play'} ${productName} video`} aria-pressed={isPlaying}>
                       {isPlaying ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />}
                     </button>
                     {(reel.sub || reel.title) && <span className="store-reels__shop-tag">{reel.sub || reel.title}</span>}
                   </div>
                   <div className="store-reels__shop-info">
-                    {isProductLinked ? (
-                      <Link href={productHref} className="store-reels__shop-product">
-                        {productThumb && <img src={productThumb} alt="" loading="lazy" decoding="async" />}
-                        <span><strong>{productName}</strong>{price != null && Number.isFinite(price) && <span className="store-reels__shop-price">₹{price.toLocaleString('en-IN')}{compareAt != null && Number.isFinite(compareAt) && compareAt > price && <del>₹{compareAt.toLocaleString('en-IN')}</del>}</span>}</span>
-                      </Link>
-                    ) : (
-                      <div className="store-reels__shop-standalone"><strong>{reel.title || reel.sub || `Video ${index + 1}`}</strong>{reel.sub && reel.title && <span>{reel.sub}</span>}</div>
-                    )}
-                    {showShopLink && <Link href={productHref || '/catalogue'} className="store-reels__shop-cta">{isProductLinked ? 'Shop now' : `Shop ${reel.category || 'now'}`} <span aria-hidden="true">→</span></Link>}
+                    <Link href={productHref} className="store-reels__shop-product">
+                      {productThumb && <img src={productThumb} alt="" loading="lazy" decoding="async" />}
+                      <span><strong>{productName}</strong>{price != null && Number.isFinite(price) && <span className="store-reels__shop-price">₹{price.toLocaleString('en-IN')}{compareAt != null && Number.isFinite(compareAt) && compareAt > price && <del>₹{compareAt.toLocaleString('en-IN')}</del>}</span>}</span>
+                    </Link>
+                    <Link href={productHref} className="store-reels__shop-cta">Shop now <span aria-hidden="true">→</span></Link>
                   </div>
                 </article>
               );
@@ -191,7 +176,7 @@ export default function ReelsSection({
 
   if (displayType === 'grid') {
     return (
-      <section id="store-reels" ref={sectionRef} className="store-reels store-reels--gallery" style={reelStyle}>
+      <section id="store-reels" ref={sectionRef} className="store-reels store-reels--gallery">
         <ReelsHeading eyebrow={eyebrow || "Shop the videos"} title={heading || "Watch, discover and shop"} />
         <div className="store-reels__grid">
           {activeReels.map((reel) => <GalleryReel key={reel.id} reel={reel} inView={inView} />)}
@@ -203,7 +188,7 @@ export default function ReelsSection({
   if (displayType === 'stories') {
     const activeReel = activeReels[currentIndex];
     return (
-      <section id="store-reels" ref={sectionRef} className="store-reels store-reels--stories" style={reelStyle}>
+      <section id="store-reels" ref={sectionRef} className="store-reels store-reels--stories">
         <ReelsHeading eyebrow={eyebrow || "New stories"} title={heading || "See what is happening"} />
         <div className="store-reels__story-picker" aria-label="Video stories">
           {activeReels.map((reel, idx) => (
@@ -224,7 +209,7 @@ export default function ReelsSection({
   if (displayType === 'pop') {
     const activeReel = activeReels[currentIndex];
     return (
-      <section id="store-reels" ref={sectionRef} className="store-reels store-reels--pop" style={reelStyle}>
+      <section id="store-reels" ref={sectionRef} className="store-reels store-reels--pop">
         <ReelsHeading eyebrow="Featured video" title="See it in action" />
         <p className="store-reels__pop-copy">Watch our latest product video while you continue shopping.</p>
         {isPopOpen ? (
@@ -244,11 +229,11 @@ export default function ReelsSection({
   if (displayType === 'sales-page') {
     const activeReel = activeReels[currentIndex];
     return (
-      <section id="store-reels" ref={sectionRef} className="store-reels store-reels--sales" style={reelStyle}>
+      <section id="store-reels" ref={sectionRef} className="store-reels store-reels--sales">
         <div className="store-reels__sales-player"><video key={activeReel.id} src={inView ? activeReel.videoUrl : undefined} controls autoPlay={inView} muted loop playsInline preload="none" /></div>
         <div className="store-reels__sales-content">
           <ReelsHeading eyebrow={activeReel.sub || 'Video shopping'} title={activeReel.title || 'Watch it. Love it. Shop it.'} />
-          <ReelProductLink reel={activeReel} />
+          {activeReel.category && <a className="store-reels__cta" href={activeReel.ctaLink || '/catalogue'}>Shop {activeReel.category}</a>}
           <div className="store-reels__sales-thumbs">
             {activeReels.map((reel, idx) => (
               <button key={reel.id} type="button" className={idx === currentIndex ? 'is-active' : ''} onClick={() => setCurrentIndex(idx)}>
@@ -263,7 +248,7 @@ export default function ReelsSection({
 
   if (displayType === 'ugc') {
     return (
-      <section id="store-reels" ref={sectionRef} className="store-reels store-reels--ugc" style={reelStyle}>
+      <section id="store-reels" ref={sectionRef} className="store-reels store-reels--ugc">
         <div className="store-reels__ugc-intro">
           <span className="store-reels__ugc-icon">＋</span><p className="store-reels__eyebrow">Community spotlight</p>
           <h2>Real stories from our customers</h2><p>Explore product reviews, unboxings and everyday inspiration shared by our community.</p>
@@ -274,7 +259,7 @@ export default function ReelsSection({
   }
 
   return (
-    <section id="store-reels" ref={sectionRef} className="store-reels" style={reelStyle}>
+    <section id="store-reels" ref={sectionRef} className="store-reels">
       <div
         className="store-reels__track"
         onTouchStart={onTouchStart}
@@ -380,7 +365,14 @@ export default function ReelsSection({
       <div className="store-reels__caption">
         <span className="store-reels__sub">{activeReels[currentIndex].sub}</span>
         <h4 className="store-reels__title">{activeReels[currentIndex].title}</h4>
-        <ReelProductLink reel={activeReels[currentIndex]} />
+        {activeReels[currentIndex].category && (
+          <a
+            href={activeReels[currentIndex].ctaLink || '/catalogue'}
+            className="store-reels__cta"
+          >
+            Shop {activeReels[currentIndex].category}
+          </a>
+        )}
       </div>
     </section>
   );
@@ -390,22 +382,11 @@ function ReelsHeading({ eyebrow, title }: { eyebrow: string; title: string }) {
   return <header className="store-reels__heading"><p className="store-reels__eyebrow">{eyebrow}</p><h2>{title}</h2></header>;
 }
 
-function ReelProductLink({ reel }: { reel: Reel }) {
-  const href = reel.productId
-    ? `/product/${reel.productSlug || reel.productId}`
-    : reel.ctaLink || (reel.category ? `/catalogue?category=${encodeURIComponent(reel.category)}` : '');
-  if (!href) return null;
-  const label = reel.productId
-    ? `Shop ${reel.productName || reel.title || 'this product'}`
-    : `Shop ${reel.category || 'now'}`;
-  return <Link href={href} className="store-reels__cta">{label} <span aria-hidden="true">→</span></Link>;
-}
-
 function VideoDetails({ reel, compact = false }: { reel: Reel; compact?: boolean }) {
   return (
     <div className={`store-reels__details${compact ? ' store-reels__details--compact' : ''}`}>
       {reel.sub && <span>{reel.sub}</span>}{reel.title && <h3>{reel.title}</h3>}
-      <ReelProductLink reel={reel} />
+      {reel.category && <a href={reel.ctaLink || '/catalogue'}>Shop {reel.category}</a>}
     </div>
   );
 }

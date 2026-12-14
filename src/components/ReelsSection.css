@@ -391,30 +391,3 @@
   .store-reels__shop-card, .store-reels__shop-cta { transition: none; }
   .store-reels__shop-card:hover, .store-reels__shop-cta:hover { transform: none; }
 }
-
-/* Optional reel colors fall back to the store's global theme tokens. */
-.store-reels { color: var(--reels-text-color, var(--text-primary, #1c1c1c)); }
-.store-reels__heading h2,
-.store-reels__title,
-.store-reels__details h3,
-.store-reels__ugc-intro h2,
-.store-reels__shop-product,
-.store-reels__shop-price { color: var(--reels-text-color, var(--text-primary, #1c1c1c)); }
-.store-reels__eyebrow,
-.store-reels__sub,
-.store-reels__details > span { color: var(--reels-accent-color, var(--color-gold-light, var(--color-gold, #c9a96e))); }
-.store-reels__cta,
-.store-reels__shop-cta { background: var(--reels-accent-color, var(--color-gold-light, var(--color-gold, #c9a96e))); }
-.store-reels__shop-cta:hover { background: var(--reels-accent-color, var(--color-gold-light, var(--color-gold, #c9a96e))); filter: brightness(.92); }
-.store-reels__story--active .store-reels__story-ring,
-.store-reels__sales-thumbs button.is-active { border-color: var(--reels-accent-color, var(--color-gold-light, var(--color-gold, #c9a96e))); }
-.store-reels__story-picker .store-reels__story { color: var(--reels-text-color, var(--text-primary, #1c1c1c)); }
-.store-reels__details a:not(.store-reels__cta) { color: var(--reels-accent-color, var(--color-gold-light, var(--color-gold, #c9a96e))); }
-.store-reels__shop-standalone { display: grid; min-height: 48px; align-content: center; gap: 3px; color: var(--reels-text-color, var(--text-primary, #1c1c1c)); }
-.store-reels__shop-standalone strong { overflow: hidden; font-size: 12px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
-.store-reels__shop-standalone span { overflow: hidden; color: var(--text-muted, #7a7a78); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-.store-reels__shop-product-overlay { position: absolute; inset: 0; z-index: 1; }
-.store-reels__shop-play { z-index: 2; }
-.store-reels__cta:focus-visible,
-.store-reels__shop-cta:focus-visible,
-.store-reels__shop-product-overlay:focus-visible { outline: 3px solid var(--reels-accent-color, var(--color-gold-light, var(--color-gold, #c9a96e))); outline-offset: 3px; }
