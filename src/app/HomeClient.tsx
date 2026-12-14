@@ -61,6 +61,8 @@ interface Customization {
     displayType?: "carousel" | "grid" | "stories" | "pop" | "sales-page" | "ugc" | "shop-carousel";
     heading?: string;
     eyebrow?: string;
+    textColor?: string;
+    accentColor?: string;
     reels?: Array<{
       id: string;
       title: string;
@@ -540,6 +542,8 @@ export default function HomeClient({
         products={bestSellers}
         heading={customizationState.reelsSection.heading}
         eyebrow={customizationState.reelsSection.eyebrow}
+        textColor={customizationState.reelsSection.textColor}
+        accentColor={customizationState.reelsSection.accentColor}
       />
     );
   };
