@@ -7,12 +7,15 @@ import { Trash2, ShoppingBag, Loader2 } from 'lucide-react';
 import { useCart } from '@/components/CartProvider';
 import { validateCouponAction } from '@/actions/coupon-actions';
 import { getCartSession } from '@/actions/cart-actions';
+import UpsellRecommendations from '@/components/UpsellRecommendations';
+import { useUpsellQuote } from '@/components/useUpsellQuote';
 import './cart.css';
 
 function CartContent() {
   console.log('[PAGE:Cart] Rendering CartPage');
 
-  const { cartItems, cartTotal, cartCount, removeFromCart, updateQuantity, restoreCart, isHydrated } = useCart();
+  const { cartItems, cartTotal, cartCount, addToCart, removeFromCart, updateQuantity, restoreCart, isHydrated } = useCart();
+  const { hasUpsell, isLoading: upsellQuoteLoading, quote: upsellQuote } = useUpsellQuote(cartItems);
   console.log('[PAGE:Cart] Cart items:', cartItems.length);
   console.log('[PAGE:Cart] Cart total:', cartTotal);
   console.log('[PAGE:Cart] Cart count:', cartCount);
@@ -89,11 +92,13 @@ function CartContent() {
     setCouponError(null);
   };
 
+  const upsellDiscount = upsellQuote?.discountAmount || 0;
   const isFreeShipping = Boolean(appliedCoupon?.type === 'FREE_SHIPPING' || appliedCoupon?.freeShipping || cartTotal > 499);
   const shippingAmount = isFreeShipping ? 0 : 49;
-  const finalTotal = Math.max(0, cartTotal + shippingAmount - discountAmount);
+  const finalTotal = Math.max(0, cartTotal + shippingAmount - discountAmount - upsellDiscount);
 
-  const formatPrice = (price: number) => `₹${price.toLocaleString('en-IN')}`;
+  const formatPrice = (price: number) =>
+    `₹${price.toLocaleString('en-IN', { minimumFractionDigits: price % 1 !== 0 ? 2 : 0, maximumFractionDigits: 2 })}`;
 
   if (isRecovering) {
     return (
@@ -132,69 +137,80 @@ function CartContent() {
       <p className="cart__subtitle">{cartCount} {cartCount === 1 ? 'item' : 'items'}</p>
 
       <div className="cart__layout">
-        <div className="cart__items">
-          {cartItems.map((item) => (
-            <div key={`${item.id}-${item.variantId || JSON.stringify(item.variants || {})}`} className="cart__item">
-              <div className="cart__item-image">
-                <img src={item.images?.[0] || 'https://via.placeholder.com/120'} alt={item.name} />
-              </div>
+        <div className="cart__main" style={{ minWidth: 0 }}>
+          <div className="cart__items">
+            {cartItems.map((item) => (
+              <div key={`${item.id}-${item.variantId || JSON.stringify(item.variants || {})}-${Boolean(item.isUpsell)}`} className="cart__item">
+                <div className="cart__item-image">
+                  <img src={item.images?.[0] || 'https://via.placeholder.com/120'} alt={item.name} />
+                </div>
 
-              <div className="cart__item-details">
-                <h3 className="cart__item-name">{item.name}</h3>
-                {item.type === 'BUNDLE' && item.items && (
-                  <p className="cart__item-bundle-products" style={{ fontSize: '0.8rem', color: '#666', marginTop: '4px' }}>
-                    Includes: {item.items.map((i: any) => i.name).join(', ')}
-                  </p>
-                )}
-                {item.variants && Object.keys(item.variants).length > 0 && (
-                  <p className="cart__item-variants">
-                    {Object.entries(item.variants).map(([key, val]) => `${key}: ${val}`).join(' | ')}
-                  </p>
-                )}
-                <p className="cart__item-price">{formatPrice(item.price)}</p>
+                <div className="cart__item-details">
+                  <h3 className="cart__item-name">{item.name}</h3>
+                  {item.type === 'BUNDLE' && item.items && (
+                    <p className="cart__item-bundle-products" style={{ fontSize: '0.8rem', color: '#666', marginTop: '4px' }}>
+                      Includes: {item.items.map((i: any) => i.name).join(', ')}
+                    </p>
+                  )}
+                  {item.variants && Object.keys(item.variants).length > 0 && (
+                    <p className="cart__item-variants">
+                      {Object.entries(item.variants).map(([key, val]) => `${key}: ${val}`).join(' | ')}
+                    </p>
+                  )}
+                  <p className="cart__item-price">{formatPrice(item.price)}</p>
 
-                <div className="cart__item-controls">
-                  <div className="cart__quantity">
+                  <div className="cart__item-controls">
+                    <div className="cart__quantity">
+                      <button
+                        className="cart__quantity-btn"
+                        onClick={() => {
+                          console.log('[PAGE:Cart] Decrement quantity for:', item.id);
+                          updateQuantity(item.id, item.variants, item.quantity - 1, item.variantId, Boolean(item.isUpsell));
+                        }}
+                      >
+                        −
+                      </button>
+                      <span className="cart__quantity-value">{item.quantity}</span>
+                      <button
+                        className="cart__quantity-btn"
+                        onClick={() => {
+                          console.log('[PAGE:Cart] Increment quantity for:', item.id);
+                          updateQuantity(item.id, item.variants, item.quantity + 1, item.variantId, Boolean(item.isUpsell));
+                        }}
+                      >
+                        +
+                      </button>
+                    </div>
+
                     <button
-                      className="cart__quantity-btn"
+                      className="cart__item-remove"
                       onClick={() => {
-                        console.log('[PAGE:Cart] Decrement quantity for:', item.id);
-                        updateQuantity(item.id, item.variants, item.quantity - 1, item.variantId);
+                        console.log('[PAGE:Cart] Remove item:', item.id);
+                        removeFromCart(item.id, item.variants, item.variantId, Boolean(item.isUpsell));
                       }}
+                      aria-label="Remove item"
                     >
-                      −
-                    </button>
-                    <span className="cart__quantity-value">{item.quantity}</span>
-                    <button
-                      className="cart__quantity-btn"
-                      onClick={() => {
-                        console.log('[PAGE:Cart] Increment quantity for:', item.id);
-                        updateQuantity(item.id, item.variants, item.quantity + 1, item.variantId);
-                      }}
-                    >
-                      +
+                      <Trash2 size={18} />
                     </button>
                   </div>
+                </div>
 
-                  <button
-                    className="cart__item-remove"
-                    onClick={() => {
-                      console.log('[PAGE:Cart] Remove item:', item.id);
-                      removeFromCart(item.id, item.variants, item.variantId);
-                    }}
-                    aria-label="Remove item"
-                  >
-                    <Trash2 size={18} />
-                  </button>
+                <div className="cart__item-subtotal">
+                  <span>Subtotal</span>
+                  <span className="cart__item-subtotal-price">{formatPrice(item.price * item.quantity)}</span>
                 </div>
               </div>
+            ))}
+          </div>
 
-              <div className="cart__item-subtotal">
-                <span>Subtotal</span>
-                <span className="cart__item-subtotal-price">{formatPrice(item.price * item.quantity)}</span>
-              </div>
-            </div>
-          ))}
+          <UpsellRecommendations
+            placement="cart"
+            variant="cart"
+            cartItems={cartItems}
+            quote={upsellQuote}
+            quoteLoading={upsellQuoteLoading}
+            onAdd={(item, quantity, variants) => addToCart(item, quantity, variants, { openDrawer: false })}
+          />
         </div>
 
         <div className="cart__summary">
@@ -210,6 +226,19 @@ function CartContent() {
               <span>Discount ({appliedCoupon.code})</span>
               <span>-{formatPrice(discountAmount)}</span>
             </div>
+          )}
+
+          {upsellDiscount > 0 && (
+            <div className="cart__summary-row cart__summary-row--discount">
+              <span>Recommended item savings</span>
+              <span>-{formatPrice(upsellDiscount)}</span>
+            </div>
+          )}
+
+          {hasUpsell && !upsellQuoteLoading && !upsellQuote && (
+            <p className="cart__promo-error" role="status" style={{ marginTop: '4px', marginBottom: '8px' }}>
+              Recommended item savings could not be checked right now.
+            </p>
           )}
 
           <div className="cart__summary-row cart__summary-row--shipping">

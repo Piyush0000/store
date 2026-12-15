@@ -6,6 +6,7 @@ import { getServerSubdomain, getServerStoreId } from '@/lib/server-utils';
 import { fetchStorefront } from '@/lib/api';
 import { getStoreContext, getCheckoutSettings } from '@/lib/store-context';
 import { splitPartialPayment, type PartialPaymentConfig } from '@/lib/partial-payment';
+import { validateUpsellItems } from '@/actions/upsell-actions';
 
 const addressSchema = z.object({
   type: z.string(),
@@ -87,6 +88,7 @@ const orderItemInputSchema = z.object({
   image: z.string().optional(),
   variant: z.string().optional(),
   variantId: z.string().optional(),
+  isUpsell: z.boolean().optional(),
 });
 
 const orderInputSchema = z.object({
@@ -112,6 +114,7 @@ const orderInputSchema = z.object({
   payuTxnId: z.string().optional(),
   couponCode: z.string().optional(),
   discountAmount: z.number().optional(),
+  preGatewayDiscountAmount: z.number().optional(),
   orderNumber: z.string().optional(),
   existingOrderId: z.string().optional(),
 });
@@ -380,6 +383,34 @@ export async function createOrder(data: z.infer<typeof orderInputSchema>) {
       return { success: false, message: 'Store not found or store ID could not be resolved' };
     }
 
+    let verifiedUpsellDiscount = 0;
+    let verifiedItems = orderData.items;
+    if (orderData.items.some((item) => item.isUpsell)) {
+      const upsellQuote = await validateUpsellItems(
+        orderData.items.map((item) => ({
+          productId: item.productId,
+          variantId: item.variantId,
+          quantity: item.quantity,
+          isUpsell: Boolean(item.isUpsell),
+          isBundle: Boolean(item.variant?.startsWith('Bundle:')),
+          bundleKey: item.variant?.startsWith('Bundle:') ? item.variant : undefined,
+          price: Number(item.price),
+        })),
+      );
+      if (!upsellQuote) {
+        return {
+          success: false,
+          message: 'Unable to verify the recommended item offer. Please refresh your cart and try again.',
+        };
+      }
+      verifiedUpsellDiscount = upsellQuote.discountAmount;
+      verifiedItems = orderData.items.map((item, idx) =>
+        item.isUpsell
+          ? { ...item, price: upsellQuote.items[idx].unitPrice }
+          : item,
+      );
+    }
+
     // Pre-flight stock check against Orbit backend
     try {
       const apiBase = getApiBase();
@@ -387,7 +418,7 @@ export async function createOrder(data: z.infer<typeof orderInputSchema>) {
       const stockRes = await fetch(stockCheckUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items: orderData.items }),
+        body: JSON.stringify({ items: verifiedItems }),
       });
       if (stockRes.ok) {
         const stockData = await stockRes.json();
@@ -403,6 +434,7 @@ export async function createOrder(data: z.infer<typeof orderInputSchema>) {
     }
 
     let totalAmount = orderData.totalAmount;
+    let recordedDiscountAmount = orderData.discountAmount;
     let partialRecord: {
       prepaidAmount: number;
       codDue: number;
@@ -429,11 +461,18 @@ export async function createOrder(data: z.infer<typeof orderInputSchema>) {
               discountValue: Number.isFinite(partialDiscountValue) && partialDiscountValue > 0 ? partialDiscountValue : 0,
             }
           : null;
-      const lineTotal = orderData.items.reduce(
+      const lineTotal = verifiedItems.reduce(
         (sum, item) => sum + Number(item.price) * item.quantity,
         0,
       );
-      const coupon = Math.min(lineTotal, Math.max(0, Number(orderData.discountAmount) || 0));
+      const hasBundles = verifiedItems.some((item) => item.variant?.startsWith('Bundle:'));
+      const rawPreDiscount =
+        orderData.preGatewayDiscountAmount !== undefined
+          ? Math.max(0, Number(orderData.preGatewayDiscountAmount) || 0)
+          : Math.max(0, Number(orderData.discountAmount) || 0);
+      const nonUpsellPreDiscount =
+        orderData.couponCode || hasBundles ? Math.max(0, rawPreDiscount - verifiedUpsellDiscount) : 0;
+      const coupon = Math.min(lineTotal, nonUpsellPreDiscount + verifiedUpsellDiscount);
       const shipping = Math.max(0, Number(orderData.shipping) || 0);
       const split = splitPartialPayment(
         partialConfig,
@@ -447,6 +486,8 @@ export async function createOrder(data: z.infer<typeof orderInputSchema>) {
         };
       }
       totalAmount = split.total;
+      const totalPartialDiscount = coupon + (split.discountAmount || 0);
+      recordedDiscountAmount = totalPartialDiscount > 0 ? totalPartialDiscount : undefined;
       partialRecord = {
         prepaidAmount: split.prepaidAmount,
         codDue: split.codDue,
@@ -456,9 +497,35 @@ export async function createOrder(data: z.infer<typeof orderInputSchema>) {
         discountValue: partialConfig.discountValue,
         discountAmount: split.discountAmount,
       };
+    } else if (orderData.paymentMethod !== 'COD' && verifiedItems.some((item) => item.isUpsell)) {
+      const lineTotal = verifiedItems.reduce(
+        (sum, item) => sum + Number(item.price) * item.quantity,
+        0,
+      );
+      const shipping = Math.max(0, Number(orderData.shipping) || 0);
+      const { settings, store } = await getCheckoutSettings();
+      const gateways = settings?.enabledGateways || (store as any)?.enabledGateways || {};
+      const onlineGatewayKey = orderData.paymentMethod.toLowerCase();
+      const onlinePct = Number((gateways as any)?.[onlineGatewayKey]?.discountPercent ?? 0) || 0;
+      const maxOnlineDiscount = Math.round(lineTotal * (onlinePct / 100));
+      const hasBundles = verifiedItems.some((item) => item.variant?.startsWith('Bundle:'));
+      const passedDiscount = Math.max(0, Number(orderData.discountAmount) || 0);
+      if (!orderData.couponCode && !hasBundles) {
+        const enforcedDiscount = Math.min(lineTotal, maxOnlineDiscount + verifiedUpsellDiscount);
+        const minTotal = Math.max(0, lineTotal + shipping - enforcedDiscount);
+        if (totalAmount < minTotal - 1) {
+          totalAmount = minTotal;
+          recordedDiscountAmount = enforcedDiscount > 0 ? enforcedDiscount : undefined;
+        }
+      } else {
+        const minTotal = Math.max(0, lineTotal + shipping - Math.min(lineTotal, passedDiscount));
+        if (totalAmount < minTotal - 1) {
+          totalAmount = minTotal;
+        }
+      }
     }
 
-    const orderItemsCreateData = orderData.items.map(item => {
+    const orderItemsCreateData = verifiedItems.map(item => {
       let variantInfo: any = undefined;
       if (item.variantId) {
         variantInfo = { variantId: item.variantId, variant: item.variant, image: item.image };
@@ -517,7 +584,7 @@ export async function createOrder(data: z.infer<typeof orderInputSchema>) {
             paymentStatus: 'PENDING',
             status: 'PENDING',
             couponCode: orderData.couponCode,
-            discountAmount: orderData.discountAmount,
+            discountAmount: recordedDiscountAmount,
             payuTxnId: orderData.payuTxnId,
             items: {
               create: orderItemsCreateData,
@@ -565,7 +632,7 @@ export async function createOrder(data: z.infer<typeof orderInputSchema>) {
           fulfillmentStatus: 'UNFULFILLED',
           status: 'PENDING',
           couponCode: orderData.couponCode,
-          discountAmount: orderData.discountAmount,
+          discountAmount: recordedDiscountAmount,
           source: 'STOREFRONT',
           riskLevel: 'Low',
           payuTxnId: orderData.payuTxnId,
@@ -630,8 +697,8 @@ export async function createOrder(data: z.infer<typeof orderInputSchema>) {
             status: 'PENDING',
             paymentMethod: orderData.paymentMethod,
             couponCode: orderData.couponCode,
-            discountAmount: orderData.discountAmount,
-            items: orderData.items.map((item) => ({
+            discountAmount: recordedDiscountAmount,
+            items: verifiedItems.map((item) => ({
               productId: item.productId,
               name: item.name,
               quantity: item.quantity,
@@ -660,7 +727,7 @@ export async function createOrder(data: z.infer<typeof orderInputSchema>) {
 export async function createCodOrder(data: {
   userId: string;
   storeId?: string;
-  items: { productId: string; name: string; price: number; quantity: number; image?: string; variantId?: string; variant?: string }[];
+  items: { productId: string; name: string; price: number; quantity: number; image?: string; variantId?: string; variant?: string; isUpsell?: boolean }[];
   totalAmount: number;
   firstName?: string;
   lastName?: string;
@@ -676,6 +743,7 @@ export async function createCodOrder(data: {
   couponCode?: string;
   discountAmount?: number;
 }) {
+  try {
   const { storeId: resolvedStoreId, settings, store, shippingSettings: rawShippingSettings } = await getCheckoutSettings();
   const storeId = data.storeId || resolvedStoreId;
 
@@ -698,7 +766,30 @@ export async function createCodOrder(data: {
     return { success: false, message: 'Cart is empty. Please add items before checkout.' };
   }
 
-  const itemSubtotal = data.items.reduce((sum, item) => sum + (Number(item.price) * item.quantity), 0);
+  let verifiedUpsellDiscount = 0;
+  let verifiedItems = data.items;
+  if (data.items.some((item) => item.isUpsell)) {
+    const upsellQuote = await validateUpsellItems(
+      data.items.map((item) => ({
+        productId: item.productId,
+        variantId: item.variantId,
+        quantity: item.quantity,
+        isUpsell: Boolean(item.isUpsell),
+        isBundle: Boolean(item.variant?.startsWith('Bundle:') || (item as any).isBundle),
+        bundleKey: item.variant?.startsWith('Bundle:') ? item.variant : undefined,
+        price: Number(item.price),
+      })),
+    );
+    if (!upsellQuote) {
+      return { success: false, message: 'Unable to verify the recommended item offer. Please refresh your cart and try again.' };
+    }
+    verifiedUpsellDiscount = upsellQuote.discountAmount;
+    verifiedItems = data.items.map((item, idx) =>
+      item.isUpsell ? { ...item, price: upsellQuote.items[idx].unitPrice } : item,
+    );
+  }
+
+  const itemSubtotal = verifiedItems.reduce((sum, item) => sum + (Number(item.price) * item.quantity), 0);
   if (itemSubtotal <= 0) {
     return { success: false, message: 'Invalid cart total. Please refresh the page and try again.' };
   }
@@ -719,13 +810,16 @@ export async function createCodOrder(data: {
         : Number.isFinite(configuredShippingFee) && configuredShippingFee > 0
           ? configuredShippingFee
           : 0;
-  // For COD orders, discount is ONLY valid if an explicit coupon was applied or bundle discount exists.
+  // For COD orders, discount is ONLY valid from an explicit coupon, bundle discount, or server-verified upsell offer.
   // Online payment discounts must never be applied to COD orders.
-  const hasBundleItems = data.items.some((i: any) => i.variant?.startsWith('Bundle:') || (i as any).isBundle);
-  const safeDiscount = data.couponCode || hasBundleItems ? Math.max(0, Number(data.discountAmount) || 0) : 0;
+  const hasBundleItems = verifiedItems.some((i: any) => i.variant?.startsWith('Bundle:') || (i as any).isBundle);
+  const nonUpsellDiscount = data.couponCode || hasBundleItems
+    ? Math.max(0, (Number(data.discountAmount) || 0) - verifiedUpsellDiscount)
+    : 0;
+  const safeDiscount = Math.min(itemSubtotal, nonUpsellDiscount + verifiedUpsellDiscount);
   const calculatedCodTotal = Math.max(0, itemSubtotal + COD_FEE + shippingFee - safeDiscount);
   const finalCodTotal = data.couponCode || hasBundleItems
-    ? (Number.isFinite(data.totalAmount) && data.totalAmount > 0 ? data.totalAmount : calculatedCodTotal)
+    ? (Number.isFinite(data.totalAmount) && data.totalAmount >= calculatedCodTotal - 1 ? data.totalAmount : calculatedCodTotal)
     : calculatedCodTotal;
 
   if (Math.abs(data.totalAmount - finalCodTotal) > 1) {
@@ -752,7 +846,7 @@ export async function createCodOrder(data: {
           storeId,
           orderTotal: itemSubtotal,
           paymentMethod: 'COD',
-          cartItems: data.items,
+          cartItems: verifiedItems,
         }),
       });
       const vData = await vRes.json();
@@ -811,7 +905,7 @@ export async function createCodOrder(data: {
     status: 'PENDING',
     couponCode: data.couponCode || null,
     discountAmount: safeDiscount > 0 ? safeDiscount : null,
-    items: data.items.map((item) => ({
+    items: verifiedItems.map((item) => ({
       productId: item.productId || item.name,
       name: item.name,
       quantity: item.quantity,
@@ -871,7 +965,7 @@ export async function createCodOrder(data: {
     userId: data.userId,
     storeId,
     orderNumber: localOrderNumber,
-    items: data.items.map(item => ({
+    items: verifiedItems.map(item => ({
       productId: item.productId || item.name,
       name: item.name,
       price: Number(item.price),
@@ -879,6 +973,7 @@ export async function createCodOrder(data: {
       image: item.image,
       variantId: item.variantId,
       variant: item.variant,
+      isUpsell: item.isUpsell,
     })),
     totalAmount: finalCodTotal,
     subtotal: itemSubtotal,
@@ -902,6 +997,10 @@ export async function createCodOrder(data: {
     success: true,
     orderId: String(orderResult.data?.id),
   };
+  } catch (error: any) {
+    console.error('[createCodOrder] Error:', error);
+    return { success: false, message: error?.message || 'Failed to place Cash on Delivery order' };
+  }
 }
 
 export async function updateOrderStatus(
@@ -1244,6 +1343,8 @@ export async function confirmAndSyncOnlineOrder(
       total: order.total,
       shipping: order.shipping,
       tax: order.tax,
+      couponCode: order.couponCode || null,
+      discountAmount: order.discountAmount || null,
       source: 'STOREFRONT',
       paymentStatus: 'PAID',
       paymentMethod: recordedMethod,
